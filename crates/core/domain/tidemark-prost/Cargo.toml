@@ -1,0 +1,18 @@
+[package]
+name = "tidemark-prost"
+version = "0.1.0"
+description = "The protobuf form of the tidemark registry: a message's bytes, written as a version the caller names, decoded as that version's prost type and migrated in memory; pure"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tidemark.workspace = true
+prost.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

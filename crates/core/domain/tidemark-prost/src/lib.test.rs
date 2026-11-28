@@ -5,7 +5,7 @@
 //! spelled here field for field as the two packages have them.
 
 use super::{encode, load, Decoders};
-use crate::{MigrateError, Registry};
+use tidemark::{MigrateError, Registry};
 
 mod v0 {
     #[derive(Clone, PartialEq, prost::Message)]

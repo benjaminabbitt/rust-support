@@ -1,4 +1,4 @@
-//! Text files as forms of the `migrate` registry: a form detects the version
+//! Text files as forms of the `tidemark` registry: a form detects the version
 //! at the root of a document and loads straight into that version's typed
 //! object; the registry carries the object up in memory; writing it back is
 //! a separate, explicit step.

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
-use migrate::{MigrateError, Version};
+use tidemark::{MigrateError, Version};
 
 /// Why a file does not load, or does not write back.
 #[derive(Clone, PartialEq, Debug)]

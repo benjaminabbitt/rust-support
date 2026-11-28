@@ -26,8 +26,9 @@ exit-code = { path = "crates/core/domain/exit-code" }
 fnv-hash = { path = "crates/core/domain/fnv-hash" }
 doc-path = { path = "crates/core/domain/doc-path" }
 secret-mask = { path = "crates/core/domain/secret-mask" }
-migrate = { path = "crates/core/domain/migrate" }
-migrate-files = { path = "crates/adapters/driven/migrate-files" }
+tidemark = { path = "crates/core/domain/tidemark" }
+tidemark-prost = { path = "crates/core/domain/tidemark-prost" }
+tidemark-files = { path = "crates/adapters/driven/tidemark-files" }
 arch-lint = { path = "crates/root/bin/arch-lint" }
 # The platform seams: what differs between operating systems, and the
 # filesystem seam over it; advisory file locks through both.

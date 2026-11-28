@@ -3,7 +3,7 @@ use super::{diagnostic_samples, EN_US};
 #[test]
 fn every_code_is_under_the_crates_name_with_its_message() {
     let (name, text) = EN_US;
-    assert_eq!(name, "migrate-files");
+    assert_eq!(name, "tidemark-files");
     assert_eq!(
         coded_diagnostic::catalog::check(name, text, &diagnostic_samples()),
         []

@@ -5,7 +5,7 @@ use super::{diagnostic_samples, MigrateError, EN_US};
 #[test]
 fn every_code_is_under_the_crates_name_with_its_message() {
     let (name, text) = EN_US;
-    assert_eq!(name, "migrate");
+    assert_eq!(name, "tidemark");
     assert_eq!(
         coded_diagnostic::catalog::check(name, text, &diagnostic_samples()),
         []
@@ -43,7 +43,7 @@ fn a_failed_step_nests_its_cause() {
     };
     assert_eq!(
         e.to_string(),
-        "migrate-step-failed from=1 to=2 cause=migrate-root-not-a-mapping"
+        "tidemark-step-failed from=1 to=2 cause=tidemark-root-not-a-mapping"
     );
 }
 
@@ -53,10 +53,10 @@ fn a_registry_error_says_which_map_it_is_in() {
     let says = |direction| RegistryError::Duplicate { direction, from: 1 }.to_string();
     assert_eq!(
         says(Direction::Forward),
-        "migrate-registry-duplicate direction=forward from=1"
+        "tidemark-registry-duplicate direction=forward from=1"
     );
     assert_eq!(
         says(Direction::Back),
-        "migrate-registry-duplicate direction=back from=1"
+        "tidemark-registry-duplicate direction=back from=1"
     );
 }

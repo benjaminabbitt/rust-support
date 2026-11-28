@@ -506,30 +506,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "migrate"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic",
- "migrate",
- "mutants",
- "prost",
-]
-
-[[package]]
-name = "migrate-files"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic",
- "file-system",
- "migrate",
- "mutants",
- "os",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
 name = "mio"
 version = "1.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -929,6 +905,37 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "tidemark"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+]
+
+[[package]]
+name = "tidemark-files"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "file-system",
+ "mutants",
+ "os",
+ "serde",
+ "serde_json",
+ "tidemark",
+ "toml",
+]
+
+[[package]]
+name = "tidemark-prost"
+version = "0.1.0"
+dependencies = [
+ "mutants",
+ "prost",
+ "tidemark",
 ]
 
 [[package]]

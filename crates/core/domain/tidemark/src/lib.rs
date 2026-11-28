@@ -28,11 +28,10 @@
 //! ([`Registry::round_trip`]). [`Builder::build`] refuses a registry that
 //! breaks any of that, the types that do not line up included.
 //!
-//! The registry knows no format. The `prost` feature adds the protobuf form.
+//! The registry knows no format: each form is a crate of its own
+//! (`tidemark-prost`, the protobuf form; `tidemark-files` and its formats).
 
 mod error;
-#[cfg(feature = "prost")]
-pub mod prost;
 mod registry;
 
 #[cfg(any(test, feature = "test-support"))]

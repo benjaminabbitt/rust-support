@@ -6,10 +6,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use file_system::{Fs, Open, Perms};
-use migrate::{MigrateError, Migrated, Obj, Registry, Unstamped, Version, DEFAULT_ROOT_KEY};
 use os::Mode;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use tidemark::{MigrateError, Migrated, Obj, Registry, Unstamped, Version, DEFAULT_ROOT_KEY};
 
 use crate::format::Found;
 use crate::{FilesError, Loader, Writer};

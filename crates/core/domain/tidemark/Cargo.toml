@@ -1,7 +1,7 @@
 [package]
-name = "migrate"
+name = "tidemark"
 version = "0.1.0"
-description = "The suite's migration registry for anything on disk: monotonic integer versions, forward and back steps as fn pointers, detected at the root, migrated in memory; over a format-neutral value tree or a protobuf field tree; pure"
+description = "The suite's migration registry for anything on disk: monotonic integer versions, forward and back steps as fn pointers, detected at the root, migrated in memory; no format (each form is a crate of its own); pure"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,13 +9,9 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-prost = { workspace = true, optional = true }
 
 [dev-dependencies]
 mutants.workspace = true
-# The protobuf form's tests, and the crate's own tests of it.
-migrate = { workspace = true, features = ["prost"] }
-prost.workspace = true
 
 [build-dependencies]
 # The build writes the catalog's source under the crate's name
@@ -26,8 +22,5 @@ coded-diagnostic = { workspace = true, features = ["build"] }
 workspace = true
 
 [features]
-# The protobuf form: a message's bytes loaded into the prost type of its
-# version.
-prost = ["dep:prost"]
 # `diagnostic_samples`, for other crates' catalog tests.
 test-support = []

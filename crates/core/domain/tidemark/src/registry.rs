@@ -13,7 +13,7 @@
 //! may then store it back. The registry knows no format.
 //!
 //! ```
-//! use migrate::{MigrateError, Registry};
+//! use tidemark::{MigrateError, Registry};
 //!
 //! struct V1 { name: String }
 //! struct V2 { first: String, last: String }

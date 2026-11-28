@@ -1,5 +1,5 @@
-//! The protobuf form: a message's bytes loaded into the prost type of the
-//! version they were written as.
+//! The protobuf form of the `tidemark` registry: a message's bytes loaded
+//! into the prost type of the version they were written as.
 //!
 //! A protobuf message does not say what version it is, so the caller tells
 //! it: a column that stamps each stored row, a header, or a test of the
@@ -10,8 +10,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
-use crate::registry::Obj;
-use crate::{MigrateError, Migrated, Registry, Version};
+use tidemark::{MigrateError, Migrated, Obj, Registry, Version};
 
 type Decoder = fn(&[u8]) -> Result<Obj, String>;
 
@@ -72,5 +71,5 @@ pub fn encode<C: prost::Message>(object: &C) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[path = "prost.test.rs"]
+#[path = "lib.test.rs"]
 mod tests;
