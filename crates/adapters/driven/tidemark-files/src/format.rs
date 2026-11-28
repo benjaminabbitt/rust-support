@@ -1,154 +1,145 @@
-//! A text format as a form: a required [`Loader`] (find the version at the
-//! root, read the text as one version's type) and an optional [`Writer`]
-//! (write the current object as text).
+//! A text format as a form: a required [`Loader`] (the text as a tree, and
+//! as a type) and an optional [`Writer`] (edits made to the text).
 //!
 //! A form with no writer migrates in memory and cannot be written back: the
-//! writeback functions take a form that is a [`Writer`], so the mistake does
+//! write-back functions take a form that is a [`Writer`], so the mistake does
 //! not compile.
 //!
-//! JSON and TOML are here, over serde. YAML is a consumer's: this repository
-//! takes no YAML parser of its own, so the family's one (`angzarr-yaml`)
-//! implements [`Loader`] over its own reader, and [`Writer`] when it has a
-//! serializer.
+//! # Lossless or regenerated
 //!
-//! Mappings are written with serde's field order; comments and layout of a
-//! file are not kept.
+//! Whether a writer keeps a file's layout is in its type. Every form this
+//! suite ships (`tidemark-json`, `tidemark-toml`, `tidemark-yaml`) is
+//! lossless: it edits the syntax tree of the text it was read from, so a
+//! write-back changes only the bytes of what changed, and every comment,
+//! blank line, key order and quote style stays. Each says so by
+//! implementing [`PreservesLayout`], and every function that promises a file
+//! its layout ([`write_back`](crate::write_back), [`save`](crate::save):
+//! the write-back of a file through edits and a version mapping, a file
+//! another tool owns included) takes only such a writer.
+//!
+//! A **regenerating** writer is the fallback for a format no maintained
+//! library can edit losslessly: it parses the file and writes it afresh
+//! from the object, so the file's comments, its key order and its
+//! formatting are lost. It would be a crate of its own per format, named
+//! `tidemark-<format>-regenerate` (or `-non-material-lossy`, naming what it
+//! loses: everything a reader of the data does not see), over that format's
+//! plain serializer: `tidemark-toml-regenerate` over the `toml` crate, say.
+//! It implements [`Writer`] (its [`Writer::apply`] makes the edits on the
+//! tree and writes the tree out) and never [`PreservesLayout`], so the
+//! compiler refuses it wherever a layout is promised: a file another tool
+//! or a person owns is never regenerated, because losing its comments and
+//! order is a change its owner did not ask for and may not see. None exists
+//! today: all three formats are lossless.
+//!
+//! ```compile_fail
+//! use tidemark_files::{Edit, FilesError, Loader, Value, Writer};
+//!
+//! /// A regenerating writer: a Writer, never PreservesLayout.
+//! struct Regenerate;
+//! impl Loader for Regenerate {
+//!     fn name(&self) -> &'static str { "demo" }
+//!     fn tree(&self, _: &str) -> Result<Value, FilesError> { Ok(Value::Null) }
+//!     fn read<T: serde::de::DeserializeOwned + std::any::Any>(&self, _: &str)
+//!         -> Result<T, FilesError> { unimplemented!() }
+//! }
+//! impl Writer for Regenerate {
+//!     fn apply(&self, _: &str, _: &[Edit]) -> Result<String, FilesError> { Ok(String::new()) }
+//! }
+//!
+//! fn promises_layout<W: tidemark_files::PreservesLayout>(_: W) {}
+//! promises_layout(Regenerate); // refused: Regenerate is no PreservesLayout
+//! ```
 
 use std::any::Any;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use crate::FilesError;
+use crate::edit::{self, Edit};
+use crate::{to_value, FilesError, Value};
 
-/// What a document says its version is, at the root key.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Found {
-    /// The root is no mapping.
-    NotAMapping,
-    /// The key is not there.
-    Absent,
-    /// An integer.
-    Int(i64),
-    /// Text, which is a version if it is decimal digits (a YAML scalar is
-    /// text).
-    Text(String),
-    /// Anything else: what it is, as a word (`null`, `list`, `float`).
-    Other(&'static str),
-}
-
-/// The required half of a form: detect the version, read it as a type.
+/// The required half of a form: the text as a tree and as a type.
 pub trait Loader {
     /// The format's name, as errors say it (`json`).
     fn name(&self) -> &'static str;
 
-    /// What the text says its version is under `key` at the root.
+    /// The text as a tree: every key, the ones no type models too, read as
+    /// the format reads a value of no type.
     ///
     /// # Errors
-    /// [`FilesError::Parse`] for text that is not the format.
-    fn probe(&self, text: &str, key: &str) -> Result<Found, FilesError>;
+    /// [`FilesError::Parse`] (or [`FilesError::Document`]) for text that is
+    /// not the format.
+    fn tree(&self, text: &str) -> Result<Value, FilesError>;
 
-    /// The text as a `T`: the type of the version the probe found.
+    /// The text as a `T`. A key the type does not model is ignored, unless
+    /// the type itself says `deny_unknown_fields`.
     ///
     /// # Errors
     /// [`FilesError::Parse`] for text that is not a `T`.
     fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError>;
 }
 
-/// The optional half: write an object as text.
+/// The optional half: edits made to the text.
 pub trait Writer: Loader {
-    /// The object as the format's text.
+    /// `original` with `edits` made, in order: the form's own syntax tree
+    /// edited, for a lossless form, every byte no edit names kept.
     ///
     /// # Errors
-    /// [`FilesError::Parse`], carrying the serializer's words, for an object
-    /// the format cannot hold.
-    fn write<T: Serialize>(&self, object: &T) -> Result<String, FilesError>;
-}
+    /// [`FilesError::Parse`] for text that is not the format,
+    /// [`FilesError::NoSuchPath`] and [`FilesError::PathTaken`] as
+    /// [`edit::apply`] has them, [`FilesError::Unsupported`] for an edit the
+    /// form cannot make there, and the form's own.
+    fn apply(&self, original: &str, edits: &[Edit]) -> Result<String, FilesError>;
 
-fn parse_error(format: &str, e: impl std::fmt::Display) -> FilesError {
-    FilesError::Parse {
-        format: format.into(),
-        ext_err_txt: e.to_string(),
+    /// `object` as the text to replace `original`, which was read as a `T`:
+    /// the old object (`original` read as a `T`) diffed against `object`,
+    /// so only what the type models is edited, fitted to the text's tree
+    /// and applied ([`edit`]), and the result checked to read as that tree.
+    /// The polymorphic write: a form that cannot keep a layout overrides it.
+    ///
+    /// # Errors
+    /// [`Loader::read`]'s, [`Writer::apply`]'s, [`to_value`]'s, and
+    /// [`FilesError::NotRoundTrip`] for a text that does not read as the
+    /// edits leave the tree.
+    fn write_back<T: Serialize + DeserializeOwned + Any>(
+        &self,
+        original: &str,
+        object: &T,
+    ) -> Result<String, FilesError>
+    where
+        Self: Sized,
+    {
+        let old = to_value(&self.read::<T>(original)?)?;
+        let new = to_value(object)?;
+        let edits = edit::diff(&old, &new);
+        edit_text(self, original, &new, edits)
     }
 }
 
-/// JSON, two-space indented, a final newline.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Json;
+/// A [`Writer`] that keeps a file's layout: a write-back through it changes
+/// only the bytes of what changed. Every function that promises a file its
+/// layout takes only such a writer.
+pub trait PreservesLayout: Writer {}
 
-impl Loader for Json {
-    fn name(&self) -> &'static str {
-        "json"
+/// `original` with `edits` fitted to its tree ([`edit::fit`], `new` the
+/// tree they were taken towards) and made by `format`, checked to read back
+/// as the tree they leave.
+pub(crate) fn edit_text<F: Writer>(
+    format: &F,
+    original: &str,
+    new: &Value,
+    edits: Vec<Edit>,
+) -> Result<String, FilesError> {
+    let document = format.tree(original)?;
+    let (edits, expected) = edit::fit(&document, new, edits)?;
+    if edits.is_empty() {
+        return Ok(original.to_string());
     }
-
-    fn probe(&self, text: &str, key: &str) -> Result<Found, FilesError> {
-        let doc: serde_json::Value =
-            serde_json::from_str(text).map_err(|e| parse_error("json", e))?;
-        let serde_json::Value::Object(root) = doc else {
-            return Ok(Found::NotAMapping);
-        };
-        Ok(match root.get(key) {
-            None => Found::Absent,
-            Some(serde_json::Value::Number(n)) => match n.as_i64() {
-                Some(i) => Found::Int(i),
-                None if n.is_u64() => Found::Other("number-too-large"),
-                None => Found::Other("float"),
-            },
-            Some(serde_json::Value::String(s)) => Found::Text(s.clone()),
-            Some(serde_json::Value::Null) => Found::Other("null"),
-            Some(serde_json::Value::Bool(_)) => Found::Other("bool"),
-            Some(serde_json::Value::Array(_)) => Found::Other("list"),
-            Some(serde_json::Value::Object(_)) => Found::Other("mapping"),
-        })
+    let text = format.apply(original, &edits)?;
+    if !format.tree(&text)?.same(&expected) {
+        return Err(FilesError::NotRoundTrip {
+            format: format.name().into(),
+        });
     }
-
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
-        serde_json::from_str(text).map_err(|e| parse_error("json", e))
-    }
+    Ok(text)
 }
-
-impl Writer for Json {
-    fn write<T: Serialize>(&self, object: &T) -> Result<String, FilesError> {
-        let mut text = serde_json::to_string_pretty(object).map_err(|e| parse_error("json", e))?;
-        text.push('\n');
-        Ok(text)
-    }
-}
-
-/// TOML; the root is a table.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Toml;
-
-impl Loader for Toml {
-    fn name(&self) -> &'static str {
-        "toml"
-    }
-
-    fn probe(&self, text: &str, key: &str) -> Result<Found, FilesError> {
-        let root: toml::Table = toml::from_str(text).map_err(|e| parse_error("toml", e))?;
-        Ok(match root.get(key) {
-            None => Found::Absent,
-            Some(toml::Value::Integer(i)) => Found::Int(*i),
-            Some(toml::Value::String(s)) => Found::Text(s.clone()),
-            Some(toml::Value::Float(_)) => Found::Other("float"),
-            Some(toml::Value::Boolean(_)) => Found::Other("bool"),
-            Some(toml::Value::Datetime(_)) => Found::Other("datetime"),
-            Some(toml::Value::Array(_)) => Found::Other("list"),
-            Some(toml::Value::Table(_)) => Found::Other("mapping"),
-        })
-    }
-
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
-        toml::from_str(text).map_err(|e| parse_error("toml", e))
-    }
-}
-
-impl Writer for Toml {
-    fn write<T: Serialize>(&self, object: &T) -> Result<String, FilesError> {
-        toml::to_string(object).map_err(|e| parse_error("toml", e))
-    }
-}
-
-#[cfg(test)]
-#[path = "format.test.rs"]
-mod tests;

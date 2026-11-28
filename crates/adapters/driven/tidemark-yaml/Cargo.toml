@@ -1,0 +1,30 @@
+[package]
+name = "tidemark-yaml"
+version = "0.1.0"
+description = "YAML as a lossless form of tidemark-files: read and checked by serde-saphyr (YAML 1.2 booleans only, so no and on stay strings), edited in place on yaml-edit's lossless syntax tree, every byte no edit names kept and a replaced scalar's quotes carried over; an edit of an anchor an alias repeats refused; a stream of documents as a list; its comment stamp and the compose, OpenAPI and Kubernetes presets"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+doc-path.workspace = true
+# The syntax tree's nodes and their ranges, which yaml-edit's are.
+rowan.workspace = true
+serde = { version = "1.0.228", default-features = false, features = ["std"] }
+# The reader every text is checked by, before and after an edit, and the
+# writer of a new collection's text.
+serde-saphyr = { workspace = true, features = ["serialize"] }
+tidemark-files.workspace = true
+# The lossless syntax tree edited in place.
+yaml-edit.workspace = true
+
+[dev-dependencies]
+# The tests' registries.
+tidemark.workspace = true
+tidemark-files = { workspace = true, features = ["test-support"] }
+mutants.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

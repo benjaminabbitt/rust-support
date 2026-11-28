@@ -1,0 +1,25 @@
+[package]
+name = "tidemark-json"
+version = "0.1.0"
+description = "JSON and JSONC as a lossless form of tidemark-files, over jsonc-parser's syntax tree: a document read strictly (JSON) or with comments and trailing commas (JSONC), and edited in place, every byte no edit names kept; its comment stamp and the package.json preset"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+doc-path.workspace = true
+# The syntax tree edited in place, and its serde reader.
+jsonc-parser.workspace = true
+tidemark-files.workspace = true
+serde = { version = "1.0.228", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# The tests' registries.
+tidemark.workspace = true
+tidemark-files = { workspace = true, features = ["test-support"] }
+mutants.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

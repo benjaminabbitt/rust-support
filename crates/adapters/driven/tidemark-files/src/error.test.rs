@@ -18,5 +18,16 @@ fn every_variant_has_its_own_code() {
         .collect();
     codes.sort();
     codes.dedup();
-    assert_eq!(codes.len(), 9);
+    assert_eq!(codes.len(), 17);
+}
+
+#[test]
+fn a_parse_error_carries_the_format_and_the_parsers_words() {
+    assert_eq!(
+        super::FilesError::parse("demo", "expected value at line 1"),
+        super::FilesError::Parse {
+            format: "demo".into(),
+            ext_err_txt: "expected value at line 1".into(),
+        }
+    );
 }

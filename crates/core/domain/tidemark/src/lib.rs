@@ -42,10 +42,6 @@ pub use registry::{Builder, Migrated, Obj, Registry, RoundTrip, Step};
 /// A document's version: an integer that only ever increases.
 pub type Version = u32;
 
-/// The root key a document's version is read from unless its form names its
-/// own.
-pub const DEFAULT_ROOT_KEY: &str = "schema_version";
-
 /// What a document with no version is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Unstamped {

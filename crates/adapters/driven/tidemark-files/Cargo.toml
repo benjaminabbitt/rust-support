@@ -1,7 +1,7 @@
 [package]
 name = "tidemark-files"
 version = "0.1.0"
-description = "Text files as forms of the tidemark registry: detect the version at the root and load into that version's typed object (JSON and TOML through serde; a YAML form is a consumer's), migrate in memory, and, for a form that can write, an explicit write-back with a backup taken first, through the file-system seam"
+description = "Text files edited losslessly as forms of the tidemark registry, and no format (each a crate of its own: tidemark-json, tidemark-toml, tidemark-yaml): a document read as a tree and as a type, the old object diffed against the new into edits a form makes to its own syntax tree; a file edited as it is, or versioned (where the version is: one interface, a path, a sidecar file, a format's comment or preset) and migrated in memory, written back with a backup first, through the file-system seam"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,17 +9,23 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
+# Edits and version locations name their places with it.
+doc-path.workspace = true
 file-system.workspace = true
 tidemark.workspace = true
 os.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-toml = { workspace = true, features = ["display"] }
+# A form reads into a DeserializeOwned and writes a Serialize: serde's
+# traits, no derive (form_check's fixtures, test support, turn it on).
+serde = { version = "1.0.228", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 file-system = { workspace = true, features = ["test-support"] }
 tidemark = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+serde.workspace = true
+# The tests' own form (src/json_form.test.rs): JSON, so the core's tests
+# need no format crate, and no consumer's build compiles it.
+serde_json.workspace = true
 
 [build-dependencies]
 # The build writes the catalog's source under the crate's name
@@ -27,8 +33,9 @@ mutants.workspace = true
 coded-diagnostic = { workspace = true, features = ["build"] }
 
 [features]
-# `diagnostic_samples`, for other crates' catalog tests.
-test-support = []
+# `diagnostic_samples`, for other crates' catalog tests, and `form_check`,
+# the fixtures and checks every form's crate runs its form through.
+test-support = ["serde/derive"]
 
 [lints]
 workspace = true

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use tidemark::{MigrateError, Version};
 
 /// Why a file does not load, or does not write back.
@@ -10,6 +10,10 @@ use tidemark::{MigrateError, Version};
 pub enum FilesError {
     /// The text is not `format`; the parser's words ride as `ext_err_txt`.
     Parse { format: String, ext_err_txt: String },
+    /// The `format` document does not read (or the object does not write
+    /// as one) for a reason its reader says with its own code and args (a
+    /// line, a key path): `cause`.
+    Document { format: String, cause: Report },
     /// The document, written as `format`, does not read back as itself.
     NotRoundTrip { format: String },
     /// The object, written, would be read as another version than the
@@ -32,6 +36,41 @@ pub enum FilesError {
     ChangedSinceRead { path: String },
     /// The document does not migrate.
     Migrate { path: String, cause: MigrateError },
+    /// An object's mapping key that is no scalar: `found` is what it is
+    /// (`list`, `mapping`, `null`).
+    KeyNotScalar { found: &'static str },
+    /// An object with one key twice in a mapping.
+    DuplicateKey { key: String },
+    /// An object's own refusal to serialize, its words kept.
+    Encode { ext_err_txt: String },
+    /// An edit (its word, `edit`) names a place the document does not hold.
+    NoSuchPath { edit: String, path: String },
+    /// An edit puts a key where the document already has it.
+    PathTaken { edit: String, path: String },
+    /// The `format` form cannot make the edit `edit` at `path`.
+    Unsupported {
+        format: String,
+        edit: String,
+        path: String,
+    },
+    /// The node at `path` is the anchor `anchor`, which an alias repeats:
+    /// an edit of it would change every alias too, so it is refused.
+    AliasedAnchor {
+        format: String,
+        path: String,
+        anchor: String,
+    },
+}
+
+impl FilesError {
+    /// [`FilesError::Parse`]: the text is not `format`, in its parser's
+    /// words, `e`.
+    pub fn parse(format: &str, e: impl fmt::Display) -> FilesError {
+        FilesError::Parse {
+            format: format.into(),
+            ext_err_txt: e.to_string(),
+        }
+    }
 }
 
 impl fmt::Display for FilesError {
@@ -46,6 +85,7 @@ impl Diagnostic for FilesError {
     fn code(&self) -> &str {
         match self {
             Self::Parse { .. } => code!("parse"),
+            Self::Document { .. } => code!("document"),
             Self::NotRoundTrip { .. } => code!("not-round-trip"),
             Self::StampMismatch { .. } => code!("stamp-mismatch"),
             Self::Read { .. } => code!("read"),
@@ -54,6 +94,13 @@ impl Diagnostic for FilesError {
             Self::Backup { .. } => code!("backup"),
             Self::ChangedSinceRead { .. } => code!("changed-since-read"),
             Self::Migrate { .. } => code!("migrate"),
+            Self::KeyNotScalar { .. } => code!("key-not-scalar"),
+            Self::DuplicateKey { .. } => code!("duplicate-key"),
+            Self::Encode { .. } => code!("encode"),
+            Self::NoSuchPath { .. } => code!("no-such-path"),
+            Self::PathTaken { .. } => code!("path-taken"),
+            Self::Unsupported { .. } => code!("unsupported"),
+            Self::AliasedAnchor { .. } => code!("aliased-anchor"),
         }
     }
 
@@ -65,6 +112,9 @@ impl Diagnostic for FilesError {
                 ext_err_txt,
             } => {
                 vec![("format", s(format)), ("ext_err_txt", s(ext_err_txt))]
+            }
+            Self::Document { format, cause } => {
+                vec![("format", s(format)), ("cause", Arg::nested(cause))]
             }
             Self::NotRoundTrip { format } => vec![("format", s(format))],
             Self::StampMismatch {
@@ -87,6 +137,24 @@ impl Diagnostic for FilesError {
             Self::Migrate { path, cause } => {
                 vec![("path", s(path)), ("cause", Arg::nested(cause))]
             }
+            Self::KeyNotScalar { found } => vec![("found", (*found).into())],
+            Self::DuplicateKey { key } => vec![("key", s(key))],
+            Self::Encode { ext_err_txt } => vec![("ext_err_txt", s(ext_err_txt))],
+            Self::NoSuchPath { edit, path } | Self::PathTaken { edit, path } => {
+                vec![("edit", s(edit)), ("path", s(path))]
+            }
+            Self::Unsupported { format, edit, path } => {
+                vec![("format", s(format)), ("edit", s(edit)), ("path", s(path))]
+            }
+            Self::AliasedAnchor {
+                format,
+                path,
+                anchor,
+            } => vec![
+                ("format", s(format)),
+                ("path", s(path)),
+                ("anchor", s(anchor)),
+            ],
         }
     }
 }
@@ -105,6 +173,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(FilesError::Parse {
             format: s("json"),
             ext_err_txt: s("expected value at line 1"),
+        }),
+        Box::new(FilesError::Document {
+            format: s("demo"),
+            cause: Report::new("demo-tab-indent").arg("line", 3_u32),
         }),
         Box::new(FilesError::NotRoundTrip { format: s("toml") }),
         Box::new(FilesError::StampMismatch {
@@ -134,6 +206,29 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
                 found: 3,
                 current: 2,
             },
+        }),
+        Box::new(FilesError::KeyNotScalar { found: "list" }),
+        Box::new(FilesError::DuplicateKey { key: s("a") }),
+        Box::new(FilesError::Encode {
+            ext_err_txt: s("path contains invalid UTF-8 characters"),
+        }),
+        Box::new(FilesError::NoSuchPath {
+            edit: s("set"),
+            path: s("a.b[0]"),
+        }),
+        Box::new(FilesError::PathTaken {
+            edit: s("rename"),
+            path: s("a.c"),
+        }),
+        Box::new(FilesError::Unsupported {
+            format: s("toml"),
+            edit: s("set"),
+            path: s(""),
+        }),
+        Box::new(FilesError::AliasedAnchor {
+            format: s("yaml"),
+            path: s("defaults.timeout"),
+            anchor: s("defaults"),
         }),
     ]
 }

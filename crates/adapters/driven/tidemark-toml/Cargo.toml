@@ -1,0 +1,25 @@
+[package]
+name = "tidemark-toml"
+version = "0.1.0"
+description = "TOML as a lossless form of tidemark-files, over toml_edit: a document read as a tree and a type, and edited in place (a value's own bytes spliced where that is all that changed), every byte no edit names kept, line ends and the final newline as they were; its comment stamp and the pyproject and Cargo presets"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+doc-path.workspace = true
+serde = { version = "1.0.228", default-features = false, features = ["std"] }
+tidemark-files.workspace = true
+# The format-preserving TOML document, edited in place, and its serde reader.
+toml_edit.workspace = true
+
+[dev-dependencies]
+# The tests' registries.
+tidemark.workspace = true
+tidemark-files = { workspace = true, features = ["test-support"] }
+mutants.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
