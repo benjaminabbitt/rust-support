@@ -228,6 +228,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doc-path"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+]
+
+[[package]]
 name = "duration-text"
 version = "0.2.0"
 dependencies = [

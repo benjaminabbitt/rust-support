@@ -1,0 +1,26 @@
+[package]
+name = "doc-path"
+version = "0.1.0"
+description = "A path into a document's tree, format-free: `a.b[0].c`, a key with a dot, a bracket or a quote written quoted (`a.\"b.c\"`); parsed and displayed back as the same text; pure"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[build-dependencies]
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+
+[lints]
+workspace = true

@@ -24,6 +24,7 @@ fixture-program = { path = "crates/adapters/driven/fixture-program" }
 duration-text = { path = "crates/core/domain/duration-text" }
 exit-code = { path = "crates/core/domain/exit-code" }
 fnv-hash = { path = "crates/core/domain/fnv-hash" }
+doc-path = { path = "crates/core/domain/doc-path" }
 secret-mask = { path = "crates/core/domain/secret-mask" }
 migrate = { path = "crates/core/domain/migrate" }
 migrate-files = { path = "crates/adapters/driven/migrate-files" }
