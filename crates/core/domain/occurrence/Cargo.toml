@@ -1,0 +1,27 @@
+[package]
+name = "occurrence"
+version = "0.1.0"
+description = "The identity of one occurrence (a UUIDv7, RFC 9562) and its W3C Trace Context (traceparent, tracestate), carried to child processes as TRACEPARENT and TRACESTATE; pure: ids come from a Mint the caller supplies"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[build-dependencies]
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `Counting`, the deterministic Mint, and `diagnostic_samples`, for other
+# crates' tests.
+test-support = []
+
+[lints]
+workspace = true

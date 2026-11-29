@@ -40,6 +40,8 @@ file-system = { path = "crates/adapters/driven/file-system" }
 file-lock = { path = "crates/adapters/driven/file-lock" }
 # Localizable errors (pure), and their rendering at the driving edge.
 coded-diagnostic = { path = "crates/core/domain/coded-diagnostic" }
+occurrence = { path = "crates/core/domain/occurrence" }
+occurrence-mint = { path = "crates/root/lib/occurrence-mint" }
 presentation = { path = "crates/adapters/driving/presentation" }
 # A test's scratch directory, for a crate below the file-system seam.
 test-dir = { path = "crates/adapters/driven/test-dir" }
@@ -78,6 +80,11 @@ unic-langid = "0.9.6"
 # (coded-diagnostic): the one git dependency, pinned by full commit
 # (deny.toml's allow-git). It has no dependencies of its own.
 tagma-core = { git = "https://github.com/benjaminabbitt/tagma", rev = "b2d972026df5836af28bdcff8744521ced955c06" }
+# The system mint's sources (occurrence-mint): UUID version 7 ids, ordered
+# within the process, and the operating system'"'"'s randomness for trace and
+# span ids. No default features: `std` and the version 7 generator only.
+uuid = { version = "1.29", default-features = false, features = ["std", "v7"] }
+getrandom = "0.4"
 # The JSON format, and display-width columns in text output.
 serde_json = "1.0.149"
 unicode-width = "0.2.2"

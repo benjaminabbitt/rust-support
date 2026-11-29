@@ -1,0 +1,19 @@
+[package]
+name = "occurrence-mint"
+version = "0.1.0"
+description = "The system's mint of occurrence ids (UUIDv7, ordered within the process) and trace and span ids (the operating system's randomness)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+occurrence.workspace = true
+uuid.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true
