@@ -42,6 +42,21 @@ has each one. Unsupported is not covered: a high count is a reason to read it.
 A run that did not finish, a planned mutant with no verdict, or a mutant that
 `error`ed fails the gate rather than passing on the rest.
 
+### A whole tree, and the scheduled run
+
+`just mutants-paths <dir>...` runs every mutant of the Rust sources under the
+directories, over the committed tree (HEAD in the same throwaway worktree), and
+judges them the same way; its logs are in `target/logs/mutants-paths/`. It has
+no diff, so there is no guard. `templates/ci.yml` runs `just mutants-paths
+crates` on a schedule (weekly by default; the cron line and `MUTATION_PATHS`
+are at the top of the file) and on dispatch, so code no commit has touched
+lately is still measured. `mutants-staged` stays the commit-time tool.
+
+`CHERENKOV_JOBS` (default 3) is how many mutants run at once; a run that writes
+nothing for 25 minutes is stopped. `unevaluable` and `evaluator-raised` mutants
+are reported as unjudged and counted neither way. Each run keeps cherenkov's
+`verdicts.jsonl` in its log directory.
+
 ### Adopting it
 
 - Copy `gates/gates.just` and `gates/mutants-judge.sh` (keep the mode; the

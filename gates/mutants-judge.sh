@@ -93,6 +93,7 @@ judge() {
     | ($killed + $missed) as $viable
     | (map(select(.verdict == "unsupported")) | length) as $unsupported
     | (map(select(.verdict == "unviable")) | length) as $unviable
+    | (map(select(.verdict == "unevaluable" or .verdict == "evaluator-raised")) | length) as $unjudged
     | (map(select(.verdict == "timeout")) | length) as $timeout
     | (if $viable == 0 then true else $killed * 100 >= $tier.min * $viable end) as $ok
     | (if $viable == 0 then "0 judged, threshold \($tier.min)%"
@@ -100,6 +101,7 @@ judge() {
     | "\(if $ok then "pass" else "FAIL" end)  \($tier.prefix): \($rate)"
       + (if $unsupported > 0 then "; \($unsupported) unsupported, not counted" else "" end)
       + (if $unviable > 0 then "; \($unviable) unviable, not counted" else "" end)
+      + (if $unjudged > 0 then "; \($unjudged) unjudged, not counted" else "" end)
       + (if $timeout > 0 then "; \($timeout) timed out, counted killed" else "" end)' <<< "$tiered" | tee "$out/report.txt"
 
   jq -rs '[.[] | select(.event == "mutant.decided" and .verdict == "unsupported")]

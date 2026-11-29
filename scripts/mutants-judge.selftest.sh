@@ -106,6 +106,14 @@ rc=0; run_judge || rc=$?
 run_judge || fail "only unsupported mutants: $(cat "$tmp/out")"
 grep -q '0 judged' "$tmp/out" || fail "a tier with nothing judged says so: $(cat "$tmp/out")"
 
+# unevaluable and evaluator-raised mutants are no verdict on the tests: reported, not counted.
+{ planned x1 crates/b/src/y.rs 1 2; decided x1 crates/b/src/y.rs killed
+  planned x2 crates/b/src/y.rs 1 2; decided x2 crates/b/src/y.rs unevaluable
+  planned x3 crates/b/src/y.rs 1 2; decided x3 crates/b/src/y.rs evaluator-raised
+  finished; } > "$tmp/events"
+run_judge || fail "unjudged mutants alone fail nothing: $(cat "$tmp/out")"
+grep -q '^pass  crates/b: 1/1 killed (100%).*2 unjudged, not counted' "$tmp/out" || fail "unjudged are reported: $(cat "$tmp/out")"
+
 # A planned mutant never decided.
 { planned p1 crates/b/src/y.rs 1 2; planned p2 crates/b/src/y.rs 1 2; decided p1 crates/b/src/y.rs killed; finished; } > "$tmp/events"
 rc=0; run_judge || rc=$?
