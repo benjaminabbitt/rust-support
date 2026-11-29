@@ -58,6 +58,13 @@ pub enum Problem {
     /// A message no sample produced: an error without a sample, or a
     /// message left behind.
     Unsampled { id: String },
+    /// The crate's generated page is not what [`page`] makes of its
+    /// catalog: regenerate it.
+    PageStale { krate: String },
+    /// A tag tagma's own parser refuses.
+    BadTag { code: String, tag: String },
+    /// An identity naming an arg the error does not give.
+    IdentityNotAnArg { code: String, name: String },
 }
 
 /// A catalog's messages: each id and the variables its value and attributes
@@ -65,6 +72,9 @@ pub enum Problem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Catalog {
     messages: BTreeMap<String, BTreeSet<String>>,
+    /// Each message's pattern as written: its value, then any continuation
+    /// and attribute lines as they are indented.
+    texts: BTreeMap<String, String>,
 }
 
 /// A Fluent identifier: an ASCII letter, then letters, digits, `_` and `-`.
@@ -122,6 +132,7 @@ struct Open {
     id: Option<String>,
     line: usize,
     vars: BTreeSet<String>,
+    text: String,
     valued: bool,
     depth: usize,
 }
@@ -130,6 +141,7 @@ impl Catalog {
     /// Read a catalog. Every problem is reported, in line order.
     pub fn parse(ftl: &str) -> Result<Catalog, Vec<Problem>> {
         let mut messages = BTreeMap::new();
+        let mut texts = BTreeMap::new();
         let mut problems = Vec::new();
         let mut open: Option<Open> = None;
         let mut close = |open: Option<Open>, problems: &mut Vec<Problem>| {
@@ -139,6 +151,7 @@ impl Catalog {
                 return;
             }
             if let Some(id) = o.id {
+                texts.insert(id.clone(), o.text);
                 if messages.insert(id.clone(), o.vars).is_some() {
                     problems.push(Problem::MessageTwice { id });
                 }
@@ -162,6 +175,8 @@ impl Catalog {
                     Some(depth) => o.depth = depth,
                     None => problems.push(Problem::Syntax { line: no }),
                 }
+                o.text.push('\n');
+                o.text.push_str(line.trim_end());
                 o.valued = true;
                 o.line = no;
                 continue;
@@ -187,13 +202,14 @@ impl Catalog {
                 id: (!term).then(|| id.to_string()),
                 line: no,
                 vars,
+                text: value.trim_end().to_string(),
                 valued: !value.is_empty(),
                 depth,
             });
         }
         close(open.take(), &mut problems);
         if problems.is_empty() {
-            Ok(Catalog { messages })
+            Ok(Catalog { messages, texts })
         } else {
             Err(problems)
         }
@@ -204,9 +220,76 @@ impl Catalog {
         self.messages.keys().map(String::as_str)
     }
 
+    /// Message `id`'s pattern as written, if it is one.
+    pub fn text(&self, id: &str) -> Option<&str> {
+        self.texts.get(id).map(String::as_str)
+    }
+
     /// The variables message `id` uses, if it is one.
     pub fn variables(&self, id: &str) -> Option<&BTreeSet<String>> {
         self.messages.get(id)
+    }
+}
+
+/// The markdown page of crate `krate`'s codes, from its catalog `ftl` (the
+/// built one, its ids the codes): a `## <code>` section for each message, in
+/// id order, with its en-US text, its args and, when the catalog has the
+/// `<code>-fix` message, its fix. A heading is its code, so a code's anchor
+/// is `#<code>` ([`Docs::anchored`](crate::Docs::anchored)). A crate keeps
+/// the page in `docs/diagnostics/<krate>.md` and holds it to the catalog
+/// with [`check_page`]. A catalog that does not parse has no page.
+pub fn page(krate: &str, ftl: &str) -> Result<String, Vec<Problem>> {
+    let catalog = Catalog::parse(ftl)?;
+    let mut out = format!(
+        "# {krate} diagnostics\n\nGenerated from the crate's en-US catalog by \
+         `coded_diagnostic::catalog::page`: change the catalog, not this page.\n"
+    );
+    for id in catalog.ids() {
+        let is_fix_of_another = id
+            .strip_suffix("-fix")
+            .is_some_and(|base| catalog.text(base).is_some());
+        if !is_fix_of_another {
+            section(&catalog, id, &mut out);
+        }
+    }
+    Ok(out)
+}
+
+/// `id`'s section of a page, added to `out`.
+fn section(catalog: &Catalog, id: &str, out: &mut String) {
+    let text = catalog.text(id).unwrap_or_default();
+    out.push_str(&format!("\n## {id}\n\n{}\n", fenced(text)));
+    let args: Vec<String> = catalog
+        .variables(id)
+        .into_iter()
+        .flatten()
+        .map(|v| format!("`{v}`"))
+        .collect();
+    if args.is_empty() {
+        out.push_str("\nArgs: none.\n");
+    } else {
+        out.push_str(&format!("\nArgs: {}.\n", args.join(", ")));
+    }
+    if let Some(fix) = catalog.text(&format!("{id}-fix")) {
+        out.push_str(&format!("\nFix:\n\n{}\n", fenced(fix)));
+    }
+}
+
+/// `text` as a Fluent code block.
+fn fenced(text: &str) -> String {
+    format!("```fluent\n{}\n```", text.trim())
+}
+
+/// Empty when `on_disk`, the crate's page, is what [`page`] makes of `ftl`;
+/// else [`Problem::PageStale`]. A catalog that does not parse is reported
+/// alone, as [`check`] does.
+pub fn check_page(krate: &str, ftl: &str, on_disk: &str) -> Vec<Problem> {
+    match page(krate, ftl) {
+        Err(problems) => problems,
+        Ok(made) if made == on_disk => Vec::new(),
+        Ok(_) => vec![Problem::PageStale {
+            krate: krate.to_string(),
+        }],
     }
 }
 
@@ -331,7 +414,7 @@ fn one(
         Some(vars) if *vars != names => problems.push(Problem::ArgsDiffer {
             code: code.clone(),
             message: vars.iter().cloned().collect(),
-            error: names.into_iter().collect(),
+            error: names.iter().cloned().collect(),
         }),
         Some(_) => {}
     }
@@ -342,12 +425,40 @@ fn one(
             shown,
         });
     }
+    tags_and_identity(d, &code, &names, problems);
     seen.insert(code);
-    for (_, arg) in &args {
-        if let Arg::Nested(inner) = arg {
-            if inner.code().starts_with(&format!("{krate}-")) {
-                one(&**inner, krate, catalog, problems, seen);
-            }
+    let nested = args.iter().filter_map(|(_, arg)| match arg {
+        Arg::Nested(inner) => Some(&**inner),
+        _ => None,
+    });
+    for inner in nested.chain(d.related()) {
+        if inner.code().starts_with(&format!("{krate}-")) {
+            one(inner, krate, catalog, problems, seen);
+        }
+    }
+}
+
+/// `d`'s tags held to tagma's parser, and its identity to its args `names`.
+fn tags_and_identity(
+    d: &dyn Diagnostic,
+    code: &str,
+    names: &BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) {
+    for tag in d.tags() {
+        if tagma_core::Tag::parse(tag).is_err() {
+            problems.push(Problem::BadTag {
+                code: code.to_string(),
+                tag: tag.to_string(),
+            });
+        }
+    }
+    for name in d.identity().unwrap_or_default() {
+        if !names.contains(name) {
+            problems.push(Problem::IdentityNotAnArg {
+                code: code.to_string(),
+                name: name.to_string(),
+            });
         }
     }
 }

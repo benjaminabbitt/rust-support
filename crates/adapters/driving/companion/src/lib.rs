@@ -20,7 +20,7 @@ mod error;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{LoadoutError, EN_US, LOCALES};
+pub use error::{LoadoutError, DOCS, EN_US, LOCALES};
 
 /// A `--format` value as the companion commands read it: one of
 /// presentation's formats, or `yaml`, which only `loadout` speaks.

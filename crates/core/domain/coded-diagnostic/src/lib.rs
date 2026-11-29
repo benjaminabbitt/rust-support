@@ -46,6 +46,17 @@
 //! (presentation's `Catalog::for_locale`) takes it from there. Only
 //! en-US ships today.
 //!
+//! Beside `EN_US` a crate exports `DOCS` ([`Docs`]): where its codes are
+//! documented, one generated page a crate (`docs/diagnostics/<crate>.md`,
+//! [`catalog::page`], a `## <code>` section each, kept current by the
+//! crate's own test through [`catalog::check_page`]; `just
+//! regen-diagnostic-pages` writes them) and an anchor for each code.
+//! [`url_for`] gives where a diagnostic is documented: its own [`url`], else
+//! its crate's. A diagnostic also answers, by default, a [`severity`]
+//! ([`Severity::Error`]), [`related`] diagnostics, [`tags`] in tagma's
+//! spelling (checked by tagma's own parser) and an [`identity`] (the args
+//! that make it the same problem across runs); each default says nothing.
+//!
 //! The rules:
 //!
 //! - **A code is stable and never reused.** It is kebab-case, starts with the
@@ -71,6 +82,11 @@
 //! [`Report`] of a child's code) holds the text it answers, freed with it.
 //!
 //! [`code`]: Diagnostic::code
+//! [`url`]: Diagnostic::url
+//! [`severity`]: Diagnostic::severity
+//! [`related`]: Diagnostic::related
+//! [`tags`]: Diagnostic::tags
+//! [`identity`]: Diagnostic::identity
 //! [`args`]: Diagnostic::args
 
 use std::borrow::Cow;
@@ -79,7 +95,12 @@ use std::fmt;
 #[cfg(feature = "build")]
 pub mod build;
 pub mod catalog;
+mod docs;
 mod prefix;
+mod severity;
+
+pub use docs::{url_for, Docs};
+pub use severity::Severity;
 
 /// A code of the crate this is written in: its package name
 /// (`CARGO_PKG_NAME`), a dash and `suffix`, as one `&'static str` literal,
@@ -111,6 +132,36 @@ pub trait Diagnostic: fmt::Debug + fmt::Display {
     /// The message's arguments, by name. The same names every time for a
     /// given code.
     fn args(&self) -> Vec<(&str, Arg)>;
+
+    /// How serious it is: an error unless it says otherwise.
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    /// Where this one is documented, when it is not where its crate's
+    /// [`Docs`] puts it; `None` leaves that to the crate's.
+    fn url(&self) -> Option<String> {
+        None
+    }
+
+    /// Other diagnostics that go with this one (each held as it is, and
+    /// checked as a nested cause is).
+    fn related(&self) -> Vec<&dyn Diagnostic> {
+        Vec::new()
+    }
+
+    /// Tags in tagma's spelling (`(namespace:)key(=value)`, e.g.
+    /// `deprecated`), for a query to select it by; [`catalog::check`] holds
+    /// each to tagma's own parser.
+    fn tags(&self) -> Vec<&str> {
+        Vec::new()
+    }
+
+    /// The names of the args that make this "the same problem" across runs
+    /// (the fingerprint's input); `None`, the default, has no fingerprint.
+    fn identity(&self) -> Option<Vec<&str>> {
+        None
+    }
 }
 
 /// What cannot fail has nothing to say: for a domain that never rejects,
@@ -198,6 +249,19 @@ impl From<char> for Arg {
 pub struct Report {
     code: Cow<'static, str>,
     args: Vec<(Cow<'static, str>, Held)>,
+    // Boxed: a Report is held in other errors' variants, and the rest of
+    // what it captures would make every `Result` carrying one large.
+    meta: Box<Meta>,
+}
+
+/// What a [`Report`] captures beside its code and args.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Meta {
+    severity: Severity,
+    url: Option<String>,
+    tags: Vec<String>,
+    identity: Option<Vec<String>>,
+    related: Vec<Report>,
 }
 
 /// An [`Arg`], owned and comparable.
@@ -236,7 +300,43 @@ impl Report {
         Report {
             code: code.into(),
             args: Vec::new(),
+            meta: Box::default(),
         }
+    }
+
+    /// Set how serious it is.
+    pub fn with_severity(mut self, severity: Severity) -> Report {
+        self.meta.severity = severity;
+        self
+    }
+
+    /// Set where it is documented ([`Diagnostic::url`]).
+    pub fn with_url(mut self, url: impl Into<String>) -> Report {
+        self.meta.url = Some(url.into());
+        self
+    }
+
+    /// Add a tag, in tagma's spelling ([`Diagnostic::tags`]).
+    pub fn with_tag(mut self, tag: impl Into<String>) -> Report {
+        self.meta.tags.push(tag.into());
+        self
+    }
+
+    /// Set the names of the args that identify the problem
+    /// ([`Diagnostic::identity`]).
+    pub fn with_identity<I, S>(mut self, names: I) -> Report
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.meta.identity = Some(names.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Add a related diagnostic, captured with its own related ones.
+    pub fn with_related(mut self, related: &dyn Diagnostic) -> Report {
+        self.meta.related.push(Report::of(related));
+        self
     }
 
     /// Add an arg, its name a literal or held text.
@@ -254,6 +354,15 @@ impl Report {
                 .into_iter()
                 .map(|(name, arg)| (Cow::Owned(name.to_string()), Held::of(arg)))
                 .collect(),
+            meta: Box::new(Meta {
+                severity: d.severity(),
+                url: d.url(),
+                tags: d.tags().into_iter().map(str::to_string).collect(),
+                identity: d
+                    .identity()
+                    .map(|names| names.into_iter().map(str::to_string).collect()),
+                related: d.related().into_iter().map(Report::of).collect(),
+            }),
         }
     }
 }
@@ -326,6 +435,33 @@ impl Diagnostic for Report {
             .iter()
             .map(|(name, held)| (name.as_ref(), held.arg()))
             .collect()
+    }
+
+    fn severity(&self) -> Severity {
+        self.meta.severity
+    }
+
+    fn url(&self) -> Option<String> {
+        self.meta.url.clone()
+    }
+
+    fn related(&self) -> Vec<&dyn Diagnostic> {
+        self.meta
+            .related
+            .iter()
+            .map(|r| r as &dyn Diagnostic)
+            .collect()
+    }
+
+    fn tags(&self) -> Vec<&str> {
+        self.meta.tags.iter().map(String::as_str).collect()
+    }
+
+    fn identity(&self) -> Option<Vec<&str>> {
+        self.meta
+            .identity
+            .as_ref()
+            .map(|names| names.iter().map(String::as_str).collect())
     }
 }
 

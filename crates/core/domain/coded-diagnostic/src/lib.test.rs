@@ -129,3 +129,162 @@ fn a_code_is_its_crates_package_name_a_dash_and_its_suffix() {
         format!("{}-gap from=1", env!("CARGO_PKG_NAME"))
     );
 }
+
+/// Only the two required methods: every default is the trait's.
+#[derive(Clone, Debug)]
+struct Bare;
+
+impl fmt::Display for Bare {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, f)
+    }
+}
+
+impl Diagnostic for Bare {
+    fn code(&self) -> &str {
+        "test-bare"
+    }
+    fn args(&self) -> Vec<(&str, Arg)> {
+        vec![("n", 1u32.into())]
+    }
+}
+
+#[test]
+fn test_diagnostic_defaults_are_an_error_with_nothing_attached() {
+    assert_eq!(Bare.severity(), Severity::Error);
+    assert_eq!(Bare.url(), None);
+    assert!(Bare.related().is_empty());
+    assert!(Bare.tags().is_empty());
+    assert_eq!(Bare.identity(), None);
+}
+
+#[test]
+fn test_report_new_has_the_defaults() {
+    let r = Report::new("test-r");
+    assert_eq!(r.severity(), Severity::Error);
+    assert_eq!(r.url(), None);
+    assert!(r.related().is_empty());
+    assert!(r.tags().is_empty());
+    assert_eq!(r.identity(), None);
+}
+
+#[test]
+fn test_report_builders_set_what_the_trait_answers() {
+    let r = Report::new("test-r")
+        .arg("path", "a")
+        .arg("line", 3u32)
+        .with_severity(Severity::Warning)
+        .with_url("https://example.test/r")
+        .with_tag("deprecated")
+        .with_tag("ns:key=value")
+        .with_identity(["path"])
+        .with_related(&Report::new("test-other"));
+    assert_eq!(r.severity(), Severity::Warning);
+    assert_eq!(r.url().as_deref(), Some("https://example.test/r"));
+    assert_eq!(r.tags(), ["deprecated", "ns:key=value"]);
+    assert_eq!(r.identity(), Some(vec!["path"]));
+    assert_eq!(r.related().len(), 1);
+    assert_eq!(r.related()[0].code(), "test-other");
+}
+
+/// A diagnostic that overrides every default, with a related one of its own.
+#[derive(Debug)]
+struct Rich {
+    inner: Report,
+}
+
+impl fmt::Display for Rich {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, f)
+    }
+}
+
+impl Diagnostic for Rich {
+    fn code(&self) -> &str {
+        "test-rich"
+    }
+    fn args(&self) -> Vec<(&str, Arg)> {
+        vec![("k", "v".into())]
+    }
+    fn severity(&self) -> Severity {
+        Severity::Note
+    }
+    fn url(&self) -> Option<String> {
+        Some("https://example.test/rich".to_string())
+    }
+    fn related(&self) -> Vec<&dyn Diagnostic> {
+        vec![&self.inner]
+    }
+    fn tags(&self) -> Vec<&str> {
+        vec!["a", "b=c"]
+    }
+    fn identity(&self) -> Option<Vec<&str>> {
+        Some(vec!["k"])
+    }
+}
+
+#[test]
+fn test_report_of_captures_severity_url_tags_identity_and_related() {
+    let deep = Report::new("test-deep").with_severity(Severity::Help);
+    let mid = Report::new("test-mid")
+        .with_severity(Severity::Bug)
+        .with_related(&deep);
+    let rich = Rich { inner: mid };
+    let r = Report::of(&rich);
+    assert_eq!(r.severity(), Severity::Note);
+    assert_eq!(r.url().as_deref(), Some("https://example.test/rich"));
+    assert_eq!(r.tags(), ["a", "b=c"]);
+    assert_eq!(r.identity(), Some(vec!["k"]));
+    // Related, recursively.
+    let mid = r.related();
+    assert_eq!(mid.len(), 1);
+    assert_eq!(mid[0].code(), "test-mid");
+    assert_eq!(mid[0].severity(), Severity::Bug);
+    let deep = mid[0].related();
+    assert_eq!(deep.len(), 1);
+    assert_eq!(deep[0].severity(), Severity::Help);
+    // And what it captured is itself, held by value.
+    assert_eq!(Report::of(&r), r);
+}
+
+#[test]
+fn test_report_display_ignores_severity_url_tags_identity_and_related() {
+    let plain = Report::new("test-r").arg("n", 1u32);
+    let rich = plain
+        .clone()
+        .with_severity(Severity::Bug)
+        .with_url("u")
+        .with_tag("t")
+        .with_identity(["n"])
+        .with_related(&Report::new("test-x"));
+    assert_eq!(rich.to_string(), "test-r n=1");
+    assert_eq!(rich.to_string(), plain.to_string());
+}
+
+#[test]
+fn test_report_of_a_nested_cause_keeps_the_cause_severity() {
+    #[derive(Clone, Debug)]
+    struct Warned;
+    impl fmt::Display for Warned {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            display(self, f)
+        }
+    }
+    impl Diagnostic for Warned {
+        fn code(&self) -> &str {
+            "test-warned"
+        }
+        fn args(&self) -> Vec<(&str, Arg)> {
+            vec![]
+        }
+        fn severity(&self) -> Severity {
+            Severity::Warning
+        }
+    }
+    let r = Report::new("test-outer").arg("cause", Arg::nested(&Warned));
+    let again = Report::of(&r);
+    match &again.args()[0] {
+        ("cause", Arg::Nested(d)) => assert_eq!(d.severity(), Severity::Warning),
+        other => panic!("{other:?}"),
+    }
+}

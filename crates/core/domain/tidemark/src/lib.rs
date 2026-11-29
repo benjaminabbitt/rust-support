@@ -36,7 +36,7 @@ mod registry;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{Direction, MigrateError, RegistryError, EN_US};
+pub use error::{Direction, MigrateError, RegistryError, DOCS, EN_US};
 pub use registry::{Builder, Migrated, Obj, Registry, RoundTrip, Step};
 
 /// A document's version: an integer that only ever increases.

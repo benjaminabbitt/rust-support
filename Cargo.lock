@@ -216,6 +216,7 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "fluent-syntax",
+ "tagma-core",
  "test-dir",
 ]
 
@@ -1000,6 +1001,11 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "tagma-core"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/tagma?rev=b2d972026df5836af28bdcff8744521ced955c06#b2d972026df5836af28bdcff8744521ced955c06"
 
 [[package]]
 name = "tempfile"

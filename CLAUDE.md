@@ -67,7 +67,7 @@ adapters, root helpers and a little pure core, so far:
 
 - `core/domain`: pure computation (no I/O, clock or environment; "now"
   arrives as an argument or a factory): `duration-text`, the grammar of a
-  span or a date as text (`now` is zero); `exit-code`, the exit-code convention as a type; `fnv-hash`, FNV-1a 64 and 128 (a compatibility promise: these functions never change); `doc-path`, a format-free path into a document's tree (`a.b[0].c`); `coded-diagnostic`, localizable errors (it builds for `wasm32-unknown-unknown`:
+  span or a date as text (`now` is zero); `exit-code`, the exit-code convention as a type; `fnv-hash`, FNV-1a 64 and 128 (a compatibility promise: these functions never change); `doc-path`, a format-free path into a document's tree (`a.b[0].c`); `coded-diagnostic`, localizable errors (its one dependency is `tagma-core`, a git dependency by full commit that checks a diagnostic's tags, so it follows the workspace's `rust-version`, no lower floor of its own (tagma-core needs 1.82 for `Option::is_none_or`); it builds for `wasm32-unknown-unknown`:
   `just check-wasm-coded-diagnostic`, part of `just lint`). The core's purity rules (`crates/core/clippy.toml`)
   repeat the root's, since clippy reads the nearest `clippy.toml`; `just lint`
   checks the nesting threshold and every OS-rule entry are in it. A further
@@ -105,7 +105,13 @@ Every error implements `coded_diagnostic::Diagnostic` with an English
 `Display` fallback, a stable code prefixed with the crate's name, an en-US
 message in `locales/en-US/<crate>.ftl` using exactly its args, and a sample in
 the crate's `diagnostic_samples()`; the crate exports its catalog as `EN_US`
-for each consuming binary to assemble. Generated code is never committed.
+for each consuming binary to assemble, and where its codes are documented as
+`DOCS` (one page a crate, `docs/diagnostics/<crate>.md`, an anchor per code,
+generated from the catalog by `just regen-diagnostic-pages`; the crate's test
+`test_the_diagnostics_page_is_current` fails when the page is stale). A
+diagnostic's tags are tagma's (`(namespace:)key(=value)`), held to tagma's own
+parser by `catalog::check`. Generated code is never committed (the pages are
+documents, and are).
 
 ## Exit codes follow docs/exit-codes.md
 

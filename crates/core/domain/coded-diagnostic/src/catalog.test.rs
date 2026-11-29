@@ -340,3 +340,238 @@ fn what_this_cannot_fill_is_shown_as_its_code_and_args() {
         assert_eq!(rendered(SHOWN, &d), format!("{code} a=\"x y\""), "{code}");
     }
 }
+
+// ------------------------------------------------------- tags and identity
+
+#[test]
+fn test_check_accepts_tags_tagma_parses() {
+    let tagged = Report::new("demo-plain")
+        .with_tag("deprecated")
+        .with_tag("ns:key=value")
+        .with_tag("k=\"quoted v\"");
+    let samples = [
+        boxed(tagged),
+        boxed(Report::new("demo-one").arg("line", 1u32).arg("key", "a")),
+    ];
+    assert_eq!(check("demo", SMALL, &samples), []);
+}
+
+#[test]
+fn test_check_reports_each_tag_tagma_refuses() {
+    let tagged = Report::new("demo-plain")
+        .with_tag("ok")
+        .with_tag("has space")
+        .with_tag("")
+        .with_tag("k=v*");
+    let samples = [
+        boxed(tagged),
+        boxed(Report::new("demo-one").arg("line", 1u32).arg("key", "a")),
+    ];
+    let s = |x: &str| x.to_string();
+    assert_eq!(
+        check("demo", SMALL, &samples),
+        [
+            Problem::BadTag {
+                code: s("demo-plain"),
+                tag: s("has space")
+            },
+            Problem::BadTag {
+                code: s("demo-plain"),
+                tag: s("")
+            },
+            Problem::BadTag {
+                code: s("demo-plain"),
+                tag: s("k=v*")
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_check_accepts_an_identity_of_the_errors_args() {
+    let samples = [
+        boxed(
+            Report::new("demo-one")
+                .arg("line", 1u32)
+                .arg("key", "a")
+                .with_identity(["key"]),
+        ),
+        // An empty identity names no arg, so none can be missing.
+        boxed(Report::new("demo-plain").with_identity(Vec::<String>::new())),
+    ];
+    assert_eq!(check("demo", SMALL, &samples), []);
+}
+
+#[test]
+fn test_check_reports_an_identity_naming_no_arg() {
+    let samples = [
+        boxed(
+            Report::new("demo-one")
+                .arg("line", 1u32)
+                .arg("key", "a")
+                .with_identity(["key", "path", "nope"]),
+        ),
+        boxed(Report::new("demo-plain")),
+    ];
+    let s = |x: &str| x.to_string();
+    assert_eq!(
+        check("demo", SMALL, &samples),
+        [
+            Problem::IdentityNotAnArg {
+                code: s("demo-one"),
+                name: s("path")
+            },
+            Problem::IdentityNotAnArg {
+                code: s("demo-one"),
+                name: s("nope")
+            },
+        ]
+    );
+}
+
+// ----------------------------------------------------------------- related
+
+#[test]
+fn test_check_walks_a_related_diagnostic_of_the_crate_like_a_nested_cause() {
+    let catalog = "demo-outer = outer\ndemo-inner = inner { $n }\n";
+    let own = Report::new("demo-inner")
+        .arg("wrong", 1u32)
+        .with_tag("bad tag");
+    let outer = Report::new("demo-outer").with_related(&own);
+    let s = |x: &str| x.to_string();
+    // Sampled through its holder, and its args and tags are judged.
+    assert_eq!(
+        check("demo", catalog, &[boxed(outer)]),
+        [
+            Problem::ArgsDiffer {
+                code: s("demo-inner"),
+                message: vec![s("n")],
+                error: vec![s("wrong")],
+            },
+            Problem::BadTag {
+                code: s("demo-inner"),
+                tag: s("bad tag")
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_check_walks_related_of_related_and_skips_another_crates() {
+    let catalog = "demo-a = a\ndemo-b = b\n";
+    let deep = Report::new("demo-b").with_tag("");
+    let mid = Report::new("demo-a").with_related(&deep);
+    let foreign = Report::new("adapter-io").with_tag("bad tag");
+    let top = Report::new("demo-a")
+        .with_related(&mid)
+        .with_related(&foreign);
+    assert_eq!(
+        check("demo", catalog, &[boxed(top)]),
+        [Problem::BadTag {
+            code: "demo-b".to_string(),
+            tag: String::new()
+        }]
+    );
+}
+
+// -------------------------------------------------------------------- page
+
+const PAGE_FTL: &str = "# A comment.\n\
+demo-plain = plain words\n\
+demo-plain-fix = write it plainly\n\
+demo-one = line { $line }: { $key }\n\
+demo-select =\n    stream { $stream } holds { $n ->\n        [one] one event\n       *[other] { $n } events\n    }\n\
+demo-lonely-fix = a fix with no message of its own\n";
+
+const PAGE: &str = "\
+# demo diagnostics
+
+Generated from the crate's en-US catalog by `coded_diagnostic::catalog::page`: change the catalog, not this page.
+
+## demo-lonely-fix
+
+```fluent
+a fix with no message of its own
+```
+
+Args: none.
+
+## demo-one
+
+```fluent
+line { $line }: { $key }
+```
+
+Args: `key`, `line`.
+
+## demo-plain
+
+```fluent
+plain words
+```
+
+Args: none.
+
+Fix:
+
+```fluent
+write it plainly
+```
+
+## demo-select
+
+```fluent
+stream { $stream } holds { $n ->
+        [one] one event
+       *[other] { $n } events
+    }
+```
+
+Args: `n`, `stream`.
+";
+
+#[test]
+fn test_page_is_a_section_per_message_with_its_text_args_and_fix() {
+    assert_eq!(page("demo", PAGE_FTL).as_deref(), Ok(PAGE));
+}
+
+#[test]
+fn test_page_of_a_catalog_that_does_not_parse_is_its_problems() {
+    assert_eq!(
+        page("demo", "a-b = one\na-b = two\n"),
+        Err(vec![Problem::MessageTwice {
+            id: "a-b".to_string()
+        }])
+    );
+}
+
+#[test]
+fn test_check_page_passes_the_page_generated_from_the_catalog() {
+    assert_eq!(check_page("demo", PAGE_FTL, PAGE), []);
+}
+
+#[test]
+fn test_check_page_reports_a_page_that_differs_in_any_way() {
+    let stale = [
+        PAGE.replace("plain words", "plain word"),
+        PAGE.trim_end().to_string(),
+        String::new(),
+        format!("{PAGE}\n"),
+    ];
+    for on_disk in &stale {
+        assert_eq!(
+            check_page("demo", PAGE_FTL, on_disk),
+            [Problem::PageStale {
+                krate: "demo".to_string()
+            }]
+        );
+    }
+}
+
+#[test]
+fn test_check_page_of_a_catalog_that_does_not_parse_is_that_alone() {
+    assert_eq!(
+        check_page("demo", "no entry here\n", PAGE),
+        [Problem::Syntax { line: 1 }]
+    );
+}

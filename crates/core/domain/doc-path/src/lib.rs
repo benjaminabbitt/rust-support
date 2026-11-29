@@ -21,7 +21,7 @@ use std::str::FromStr;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{PathError, EN_US};
+pub use error::{PathError, DOCS, EN_US};
 
 /// One step down a tree: a mapping's key or a sequence's index.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

@@ -95,3 +95,32 @@ fn test_display_is_the_code_and_args_never_english() {
         assert!(sample.to_string().starts_with(sample.code()), "{sample}");
     }
 }
+
+/// The generated page is what the catalog makes: after a change to the
+/// catalog, `just regen-diagnostic-pages`.
+#[test]
+fn test_the_diagnostics_page_is_current() {
+    let (name, text) = super::EN_US;
+    let on_disk = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../docs/diagnostics/",
+        env!("CARGO_PKG_NAME"),
+        ".md"
+    ));
+    assert_eq!(
+        coded_diagnostic::catalog::check_page(name, text, on_disk),
+        []
+    );
+}
+
+#[test]
+fn test_the_docs_anchor_each_code_on_the_crates_page() {
+    let (name, docs) = super::DOCS;
+    assert_eq!(name, env!("CARGO_PKG_NAME"));
+    assert_eq!(
+        docs.url("demo-gap"),
+        format!(
+            "https://github.com/benjaminabbitt/rust-support/blob/main/docs/diagnostics/{name}.md#demo-gap"
+        )
+    );
+}

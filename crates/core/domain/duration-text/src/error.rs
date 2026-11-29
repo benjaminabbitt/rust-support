@@ -77,6 +77,16 @@ pub const EN_US: (&str, &str) = (
     include_str!(concat!(env!("OUT_DIR"), "/en-US.ftl")),
 );
 
+/// Where this crate's codes are documented: its page, an anchor to each.
+pub const DOCS: (&str, coded_diagnostic::Docs) = (
+    env!("CARGO_PKG_NAME"),
+    coded_diagnostic::Docs::anchored(concat!(
+        "https://github.com/benjaminabbitt/rust-support/blob/main/docs/diagnostics/",
+        env!("CARGO_PKG_NAME"),
+        ".md"
+    )),
+);
+
 /// The remedy of an error: its code with `-fix`, and no args (a remedy is
 /// fixed words), for the catalog test to hold each `-fix` id to a sample.
 #[cfg(any(test, feature = "test-support"))]

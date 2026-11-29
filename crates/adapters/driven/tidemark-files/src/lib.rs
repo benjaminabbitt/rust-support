@@ -49,7 +49,7 @@ pub use document::{open, save, Opened, Saved};
 pub use edit::Edit;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{FilesError, EN_US};
+pub use error::{FilesError, DOCS, EN_US};
 pub use files::{backup_path, load, write_back, Layout, Loaded, Written};
 pub use format::{Loader, PreservesLayout, Writer};
 pub use mapping::{Found, SchemaVersion, Scheme, Source, SCHEMA_KEY, STAMP, STAMP_MARKER};

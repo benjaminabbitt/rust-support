@@ -11,6 +11,16 @@ pub const EN_US: (&str, &str) = (
     include_str!(concat!(env!("OUT_DIR"), "/en-US.ftl")),
 );
 
+/// Where this crate's codes are documented: its page, an anchor to each.
+pub const DOCS: (&str, coded_diagnostic::Docs) = (
+    env!("CARGO_PKG_NAME"),
+    coded_diagnostic::Docs::anchored(concat!(
+        "https://github.com/benjaminabbitt/rust-support/blob/main/docs/diagnostics/",
+        env!("CARGO_PKG_NAME"),
+        ".md"
+    )),
+);
+
 /// Why a run produced no outcome. Each variant keeps the operating system's
 /// own error, for a caller that words it differently
 /// ([`io`](RunError::io)).

@@ -63,7 +63,7 @@ use jiff::fmt::friendly::{Designator, Direction, SpanParser, SpanPrinter};
 pub use jiff::SignedDuration;
 use jiff::{Span, SpanRelativeTo};
 
-pub use error::{DurationError, EN_US};
+pub use error::{DurationError, DOCS, EN_US};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;

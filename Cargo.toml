@@ -5,8 +5,8 @@ members = ["crates/*/*/*"]
 [workspace.package]
 edition = "2021"
 # The newest any crate here needs (os and file-system); a lower claim would
-# be false for CI. coded-diagnostic, presentation and test-dir claim their own,
-# lower one, which the runtimes built on them hold. A consumer declaring an
+# be false for CI. test-dir claims its own, lower one,
+# which the runtimes built on it hold. A consumer declaring an
 # older one re-checks its claim when it first links this repository.
 rust-version = "1.96"
 license = "Apache-2.0 OR BSD-3-Clause"
@@ -74,6 +74,10 @@ fluent-syntax = "0.11.1"
 fluent-bundle = "0.15.3"
 fluent-langneg = "0.13.1"
 unic-langid = "0.9.6"
+# The tag model's own parser, for the tags a diagnostic carries
+# (coded-diagnostic): the one git dependency, pinned by full commit
+# (deny.toml's allow-git). It has no dependencies of its own.
+tagma-core = { git = "https://github.com/benjaminabbitt/tagma", rev = "b2d972026df5836af28bdcff8744521ced955c06" }
 # The JSON format, and display-width columns in text output.
 serde_json = "1.0.149"
 unicode-width = "0.2.2"

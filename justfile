@@ -61,6 +61,22 @@ build:
     exec just --justfile {{TOP}}/justfile _run build workspace cargo \
         cargo build "${terse[@]}" --manifest-path {{TOP}}/Cargo.toml --workspace
 
+# Write each crate's diagnostics page, docs/diagnostics/<crate>.md, from its
+# catalog (`locales/en-US/messages.ftl`): what each crate's staleness test
+# holds the page to. A crate's name is its directory's.
+[no-exit-message]
+regen-diagnostic-pages:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p {{TOP}}/docs/diagnostics
+    cargo build -q --manifest-path {{TOP}}/Cargo.toml -p coded-diagnostic --example page
+    page="${CARGO_TARGET_DIR:-{{TOP}}/target}/debug/examples/page"
+    for ftl in {{TOP}}/crates/*/*/*/locales/en-US/messages.ftl; do
+        krate="$(basename "$(dirname "$(dirname "$(dirname "$ftl")")")")"
+        { echo "$krate"; cat "$ftl"; } | "$page" > "{{TOP}}/docs/diagnostics/$krate.md"
+        echo "wrote docs/diagnostics/$krate.md"
+    done
+
 # Clippy, warnings denied: lefthook's `clippy` step. First the vocabulary rule
 # (`lint-vocab`), and a check that the OS and filesystem rule consumers copy
 # (templates/clippy-disallowed.toml) is the one this repository's own

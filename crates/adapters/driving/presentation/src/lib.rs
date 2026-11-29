@@ -48,7 +48,7 @@ pub use catalog::{Catalog, Locales, Source};
 pub use envelope::Envelope;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{CatalogError, UnknownFormat, Unrendered, EN_US, LOCALES};
+pub use error::{CatalogError, UnknownFormat, Unrendered, DOCS, EN_US, LOCALES};
 pub use format::Format;
 pub use unic_langid::LanguageIdentifier;
 

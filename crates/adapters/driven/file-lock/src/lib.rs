@@ -25,7 +25,7 @@ use os::{LockKind, Mode};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{LockError, EN_US};
+pub use error::{LockError, DOCS, EN_US};
 
 /// The lock-taking protocol every taker here follows, as a binary reports
 /// it to the others sharing its lock files: 2 is the re-check, a lock

@@ -21,7 +21,7 @@ use file_system::{Fs, Kind};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{ProjectDirError, EN_US};
+pub use error::{ProjectDirError, DOCS, EN_US};
 
 /// The directory under an app's directory that holds one directory per
 /// project.

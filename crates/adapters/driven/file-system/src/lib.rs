@@ -47,7 +47,7 @@ use ::os::Mode;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{CwdError, TargetExists, EN_US};
+pub use error::{CwdError, TargetExists, DOCS, EN_US};
 pub use os::Os;
 #[cfg(any(test, feature = "test-support"))]
 pub use recording::{Call, Recording};
