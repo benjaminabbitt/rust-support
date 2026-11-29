@@ -116,9 +116,10 @@ lint-vocab:
 # Wire lefthook's git hooks into the repository's .git/hooks. Worktrees share
 # .git/hooks, so this is once per clone, and again whenever lefthook.yml or
 # gates/lefthook.yml names a hook not installed yet. Needs lefthook (1.13.6)
-# and gitleaks (v8), both by `go install`; cargo-nextest, cargo-deny and
-# cargo-mutants by `cargo install <name> --locked`; jq, flock, setsid, ps
-# and pkill.
+# and gitleaks (v8), both by `go install`; cargo-nextest and
+# cargo-deny by `cargo install <name> --locked`; jq, flock, setsid, ps
+# and pkill; cherenkov (not published: see gates/README.md) and GDB 14 or
+# later for `just mutants-staged`.
 hooks-install:
     lefthook install
 

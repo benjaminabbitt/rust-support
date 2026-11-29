@@ -9,7 +9,7 @@ these files; the copies are independent. Nothing here is linked.
 | `os-gates.just` | `gates/os-gates.just`, then `import` it | `lint-os`, `lint-clippy-sync`, `check-windows` |
 | `fixture-gates.just` | `gates/fixture-gates.just`, then `import` it | `lint-fixtures`: no test gives a file an executable mode to run it (a fake program is `fixture_program::install_program`) |
 | `../scripts/exec-mode-check.sh` | `scripts/` | the check behind `lint-fixtures`: an executable octal mode written in a `*.test.rs` or `tests/` file fails, with the allowlist `../scripts/exec-mode-allow.txt` (`<file> \| <text on the line> \| <why>`; empty by default; a stale entry fails) |
-| `ltk-rules.yaml` | `.ltk/config.yaml` | ltk rules sending raw cargo, nextest, rustc, lefthook, gitleaks and mutation-testing runs to the just recipes, and blocking every way to skip the hooks (`--no-verify`, `-n`, `core.hooksPath`, `env LEFTHOOK=`/`SKIP=`); tested by `../scripts/ltk-rules.selftest.sh` |
+| `ltk-rules.yaml` | `.ltk/config.yaml` | ltk rules sending raw cargo, nextest, rustc, lefthook, gitleaks and cherenkov runs to the just recipes, and blocking every way to skip the hooks (`--no-verify`, `-n`, `core.hooksPath`, `env LEFTHOOK=`/`SKIP=`); tested by `../scripts/ltk-rules.selftest.sh` |
 | `arch-gates.just` | `gates/arch-gates.just`, then `import` it | `lint-arch`: the architecture lint (see below) |
 | `arch-rules.toml` | the repository's top level | the rules table to start from: which role may depend on which |
 | `ci.yml` | `.github/workflows/ci.yml` | Linux gates plus a native Windows build and test |
@@ -23,14 +23,14 @@ these files; the copies are independent. Nothing here is linked.
 must be unique). Its suggestions name the gate-kit's recipes plus `run`,
 `clean-target` and `mutants-batch`, which a consumer adds or renames. A rule's
 `match.command` is an ordered subsequence of the command's non-option
-arguments, so the specific subcommands (`cargo deny check`, `cargo mutants`)
+arguments, so the specific subcommands (`cargo deny check`, `cherenkov run`)
 come before the generic ones (`cargo build|check`). ltk unwraps `bash -c`,
 `env`, `setsid nohup` and absolute paths, so those spellings are caught; it
 cannot see a bare `VAR=x git commit` prefix, `export`, or `sudo`'s command.
 `scripts/ltk-rules.selftest.sh [config]` runs 56 sample commands through
 `ltk check` (blocked and allowed) and fails on any wrong verdict. Mutation
 testing is meant to run only through the recipes; the rules block every raw
-spelling of `cargo mutants`.
+spelling of `cherenkov`.
 
 The gates' failure output is capped for an agent's context: a pass is one
 `ok` line, a failure its `FAIL` line and at most 40 lines of extract (failing

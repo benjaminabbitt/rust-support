@@ -177,8 +177,13 @@ No git hook runs mutation testing. Before a batch of work reaches `main`,
 `just mutants-staged` runs over the whole batch's diff (staged against the
 batch's base) and passes: every hand-written tier (`crates/core`, `crates/adapters`,
 `crates/root/lib`, `crates/root/bin`) at 90% or more (the justfile's `mutation_thresholds`).
-Each mutant runs only its own crate's tests (`.cargo/mutants.toml`), so a
-crate kills its own mutants. A mutant judged equivalent or untestable gets
+Cherenkov runs each mutant under GDB, so a run takes seconds to minutes where
+rebuilding for each mutant takes much longer; it needs GDB 14 or later and the
+`cherenkov` binary (gates/README.md, "Mutation testing"). Each mutant runs only its
+own crate's tests (`.cargo/mutants.toml`), so a crate kills its own mutants.
+Mutants cherenkov cannot run (unsupported) are outside the kill rate: the gate
+names how many on a pass, and `target/logs/mutants-staged/deficiencies.jsonl`
+says why. A mutant judged equivalent or untestable gets
 `#[cfg_attr(test, mutants::skip)]` on its function, with `mutants` a
 dev-dependency (`mutants.workspace = true`) and a one-line comment above it
 saying why; never an exclude in `.cargo/mutants.toml` or a lowered

@@ -30,12 +30,12 @@ rules:
     message: "Check dependencies through the task runner, which keeps the inclusion graphs in its log."
     suggest: "just lint-deps"
   - id: mutants-via-just
-    match: { command: [cargo, mutants] }
-    message: "Mutation testing runs ONLY through the just recipes (the gate drives cargo-mutants, a raw run skips the tier thresholds and the scratch tree)."
+    match: { command: [cherenkov, 'run|plan'] }
+    message: "Mutation testing runs ONLY through the just recipes (the gate drives cherenkov, a raw run skips the tier thresholds, the diff guard and the scratch tree)."
     suggest: "just mutants-staged   # the staged diff; `just mutants-batch [base]` for a whole batch; `just closeout` for the full close-out"
   - id: mutants-binary-via-just
-    match: { command: [cargo-mutants] }
-    message: "Mutation testing runs ONLY through the just recipes (the gate drives cargo-mutants, a raw run skips the tier thresholds and the scratch tree)."
+    match: { command: [cherenkov] }
+    message: "Mutation testing runs ONLY through the just recipes (the gate drives cherenkov, a raw run skips the tier thresholds, the diff guard and the scratch tree)."
     suggest: "just mutants-staged   # the staged diff; `just mutants-batch [base]` for a whole batch; `just closeout` for the full close-out"
   - id: build-via-just
     match: { command: [cargo, 'build|check'] }
