@@ -16,6 +16,12 @@
 #
 # Every action is pinned to a commit, its release in the comment; every tool
 # to a version.
+#
+# Mutation testing is a by-hand close-out step (CLAUDE.md), so the `mutation`
+# job runs only when dispatched. It needs cherenkov, which has no published
+# release: set CHERENKOV_REV below to a full commit of its repository, and the
+# job builds that commit (protoc is needed for the build) and installs GDB 14
+# or later from apt.
 
 name: ci
 
@@ -30,6 +36,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   TOOLS: just@1.40.0,cargo-nextest@0.9.146,cargo-deny@0.20.2
+  CHERENKOV_REV: "<full commit sha of cherenkov>"
 
 jobs:
   linux:
@@ -78,3 +85,40 @@ jobs:
       - name: The gates' logs
         if: failure()
         run: shopt -s nullglob; for log in target/logs/*.log; do echo "::group::$log"; cat "$log"; echo "::endgroup::"; done
+
+  mutation:
+    name: mutation gate (dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          version: "21.12"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: ${{ env.TOOLS }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: GDB 14 or later (cherenkov's debugger)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdb
+          gdb --version | head -n 1
+      - name: cherenkov, built from its pinned commit
+        run: |
+          case "$CHERENKOV_REV" in *[!0-9a-f]*|"") echo "set CHERENKOV_REV to a full commit sha" >&2; exit 1 ;; esac
+          cargo install --git https://github.com/benjaminabbitt/cherenkov --rev "$CHERENKOV_REV" --locked cherenkov
+      - name: Stage the branch's whole diff against the default branch
+        run: git reset --soft "origin/${{ github.event.repository.default_branch }}"
+      - run: just mutants-staged
+      - name: The gate's logs
+        if: failure()
+        run: shopt -s nullglob; for log in target/logs/*.log target/logs/mutants-staged/*.txt; do echo "::group::$log"; cat "$log"; echo "::endgroup::"; done
