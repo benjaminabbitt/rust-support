@@ -77,6 +77,8 @@ crate. To build a consumer against a local checkout, see `CLAUDE.md`.
 ## Working on it
 
 `just build`, `just test`, `just lint`, `just lint-deps`; see `CLAUDE.md`.
+`just mutants-staged` is the mutation gate (cherenkov and GDB 14 or later); see
+[gates/README.md](gates/README.md#mutation-testing).
 
 ## Development tools
 
