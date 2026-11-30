@@ -42,9 +42,16 @@ impl Mint for SystemMint {
 /// N random bytes of the operating system's, never all zero (an all-zero
 /// id is invalid in a traceparent).
 fn random<const N: usize>() -> [u8; N] {
+    nonzero(|bytes| {
+        getrandom::fill(bytes).expect("the operating system's randomness is available");
+    })
+}
+
+/// N bytes from `fill`, drawn again until they are not all zero.
+fn nonzero<const N: usize>(mut fill: impl FnMut(&mut [u8])) -> [u8; N] {
     loop {
         let mut bytes = [0u8; N];
-        getrandom::fill(&mut bytes).expect("the operating system's randomness is available");
+        fill(&mut bytes);
         if bytes.iter().any(|b| *b != 0) {
             return bytes;
         }

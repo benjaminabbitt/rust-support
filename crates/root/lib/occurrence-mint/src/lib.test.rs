@@ -63,3 +63,12 @@ fn test_system_mint_trace_and_span_ids_do_not_share_bytes() {
     let span = mint.span_id().0;
     assert_ne!(trace[..8], span);
 }
+
+#[test]
+fn test_nonzero_draws_again_after_an_all_zero_draw() {
+    // Force the case the OS's randomness never produces in practice.
+    let mut draws = [[0u8; 4], [0, 0, 7, 0]].into_iter();
+    let bytes: [u8; 4] =
+        super::nonzero(|buf: &mut [u8]| buf.copy_from_slice(&draws.next().unwrap()));
+    assert_eq!(bytes, [0, 0, 7, 0]);
+}

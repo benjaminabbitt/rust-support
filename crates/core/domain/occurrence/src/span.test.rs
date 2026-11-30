@@ -175,3 +175,21 @@ fn test_ids_and_flags_display_as_lowercase_hex() {
     assert_eq!(SpanId([0x0f; 8]).to_string(), "0f0f0f0f0f0f0f0f");
     assert_eq!(TraceFlags::RANDOM.to_string(), "02");
 }
+
+#[test]
+fn test_traceparent_end_says_why_for_each_version() {
+    let why = |text: &str| match TraceParent::parse(text).unwrap_err() {
+        OccurrenceError::TraceParentField {
+            field: "end", why, ..
+        } => why,
+        other => panic!("{text}: {other:?}"),
+    };
+    assert_eq!(
+        why("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra"),
+        "version 00 ends after the flags"
+    );
+    assert_eq!(
+        why("01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01x"),
+        "more fields follow a -"
+    );
+}
