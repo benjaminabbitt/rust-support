@@ -48,7 +48,12 @@ fn main() {
         .with_extension("body")
         .to_string_lossy()
         .replace('\\', "/");
+    // The arguments reach the script as they were given: Git Bash's `sh`
+    // would otherwise rewrite one that looks like a path (`/x`, `a:b`,
+    // `refs/heads/main`) when the script starts a native program.
     match Command::new(sh())
+        .env("MSYS_NO_PATHCONV", "1")
+        .env("MSYS2_ARG_CONV_EXCL", "*")
         .arg(body)
         .args(std::env::args_os().skip(1))
         .status()
