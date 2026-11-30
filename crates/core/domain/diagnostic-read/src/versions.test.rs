@@ -92,3 +92,21 @@ fn test_a_value_that_is_not_the_versions_shape_is_undecodable_at_that_version() 
 fn test_the_registry_is_the_one_it_was_made_with() {
     assert_eq!(versions().registry().current(), 2);
 }
+
+#[test]
+fn test_a_bad_stamp_names_what_it_is() {
+    for (value, word) in [
+        (json!("two"), "two"),
+        (json!(1.5), "1.5"),
+        (json!(-1), "-1"),
+        (json!([]), "list"),
+        (json!({}), "mapping"),
+        (json!(true), "boolean"),
+        (json!(null), "null"),
+    ] {
+        match super::stamp(&json!({ "tidemark": value })) {
+            super::Stamp::Bad(found) => assert_eq!(found, word, "{value}"),
+            _ => panic!("{value}: not a bad stamp"),
+        }
+    }
+}
