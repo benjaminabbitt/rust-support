@@ -208,3 +208,28 @@ fn a_program_runs_while_a_child_holds_the_program_path_for_writing_through_its_o
     drop(held.stdin.take());
     held.wait().unwrap();
 }
+
+// ------------------------------------------------------------ Windows form
+
+#[test]
+fn the_windows_shim_runs_the_body_beside_it_with_every_argument_and_its_status() {
+    for part in ["%~dpn0.body", "%*", "exit /b %ERRORLEVEL%", "\r\n"] {
+        assert!(super::WINDOWS_SHIM.contains(part), "{part}");
+    }
+    assert!(!super::WINDOWS_SHIM.contains("\n\n"));
+}
+
+#[test]
+fn a_windows_program_is_a_cmd_with_its_body_beside_it_and_runs_the_body() {
+    if os::host().flavor() != Flavor::Windows {
+        return;
+    }
+    let (fs, dir) = machine();
+    let body = "printf '%s|%s\\n' \"$#\" \"$1\"; exit 3\n";
+    let program = install_program(&fs, &dir.join("demo"), body).unwrap();
+    assert_eq!(program.file_name().unwrap(), "demo.cmd");
+    assert_eq!(fs.read_to_string(&beside(&dir.join("demo"))).unwrap(), body);
+    let out = Command::new(&program).args(["a b", "c"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "2|a b\n");
+}
