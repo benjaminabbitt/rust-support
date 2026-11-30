@@ -253,8 +253,21 @@ impl Spec {
         self
     }
 
+    /// The program to spawn: a bare name searched in the PATH this spec
+    /// gives the child, in advance (`os::process::resolve_program`), so std
+    /// can `posix_spawn` instead of forking this whole process. One not
+    /// found stays bare, and fails as it always did.
+    fn program_path(&self) -> OsString {
+        let path = self
+            .env
+            .iter()
+            .find(|(key, _)| key == "PATH")
+            .map(|(_, value)| value.as_os_str());
+        os::process::resolve_program(&self.program, path, self.cwd.as_deref())
+    }
+
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = Command::new(self.program_path());
         command
             .args(&self.args)
             .env_clear()

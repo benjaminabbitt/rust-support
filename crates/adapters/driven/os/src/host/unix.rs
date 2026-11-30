@@ -438,6 +438,77 @@ pub(crate) fn post_local(
     socket.write_all(bytes)
 }
 
+/// glibc's `execvp` default search path where `PATH` is unset, which is
+/// `confstr(_CS_PATH)`: "/bin:/usr/bin" (glibc `posix/execvpe.c`, its
+/// `__confstr (_CS_PATH ...)` default); asked of the system first.
+const DEFAULT_PATH: &str = "/bin:/usr/bin";
+
+fn default_search_path() -> OsString {
+    confstr_path().unwrap_or_else(|| OsString::from(DEFAULT_PATH))
+}
+
+/// `confstr(_CS_PATH)`, without its NUL; `None` where the system gives none.
+// Equivalent mutants: moving a bound or the `size - 1` leaves the fallback
+// `DEFAULT_PATH` (or a value differing only past what any system answers)
+// in its place, which is what glibc's confstr answers, so no test can tell
+// them apart; `test_the_systems_default_path_has_no_nul` holds the rest.
+#[cfg_attr(test, mutants::skip)]
+fn confstr_path() -> Option<OsString> {
+    // SAFETY: a plain call; a null buffer of length 0 asks only the size.
+    let size = unsafe { libc::confstr(libc::_CS_PATH, std::ptr::null_mut(), 0) };
+    if size <= 1 {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    // SAFETY: `buf` is `size` bytes, which confstr fills and ends with NUL.
+    let written = unsafe { libc::confstr(libc::_CS_PATH, buf.as_mut_ptr().cast(), size) };
+    if written != size {
+        return None;
+    }
+    buf.truncate(size - 1);
+    Some(OsString::from_vec(buf))
+}
+
+/// Whether `path` is a regular file the process may execute (`access(X_OK)`).
+fn runnable(path: &Path) -> bool {
+    let Ok(c) = c_path(path) else { return false };
+    // SAFETY: a plain call on a NUL-terminated path.
+    let accessible = unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 };
+    accessible && fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// `execvp`'s search, made before the spawn so std can use `posix_spawn`
+/// (it forks the whole parent when a bare name must be searched in a
+/// changed environment). See `crate::process::resolve_program`.
+pub(crate) fn resolve_program(
+    program: &std::ffi::OsStr,
+    path: Option<&std::ffi::OsStr>,
+    cwd: Option<&Path>,
+) -> OsString {
+    let name = program.as_bytes();
+    if name.is_empty() || name.contains(&b'/') {
+        return program.to_os_string();
+    }
+    let path = path.map_or_else(default_search_path, OsString::from);
+    for entry in path.as_bytes().split(|b| *b == b':') {
+        // An empty entry is the child's directory, named `./name` so the
+        // result has a slash.
+        let candidate = if entry.is_empty() {
+            Path::new(".").join(program)
+        } else {
+            Path::new(std::ffi::OsStr::from_bytes(entry)).join(program)
+        };
+        let located = match cwd {
+            Some(dir) => dir.join(&candidate),
+            None => candidate.clone(),
+        };
+        if runnable(&located) {
+            return candidate.into_os_string();
+        }
+    }
+    program.to_os_string()
+}
+
 #[cfg(test)]
 #[path = "unix.test.rs"]
 mod tests;

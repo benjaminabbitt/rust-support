@@ -45,6 +45,14 @@ pub(crate) fn ctrl_break(child: &Child) -> io::Result<()> {
 
 /// Make `wrap`'s child lead a new process group (unix) or belong to a new
 /// job object (Windows).
+pub(crate) fn resolve_program(
+    program: &std::ffi::OsStr,
+    path: Option<&std::ffi::OsStr>,
+    cwd: Option<&std::path::Path>,
+) -> OsString {
+    imp::resolve_program(program, path, cwd)
+}
+
 pub(crate) fn wrap_tree(wrap: &mut CommandWrap) {
     imp::wrap_tree(wrap);
 }

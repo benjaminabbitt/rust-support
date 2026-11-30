@@ -880,6 +880,7 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "file-system",
+ "fixture-program",
  "mutants",
  "os",
 ]

@@ -509,3 +509,18 @@ fn the_child_reads_the_callers_stdin_and_writes_the_callers_stdout_and_stderr() 
     assert!(stdout.contains("got:hello\n"), "{stdout}");
     assert!(stderr.contains("err\n"), "{stderr}");
 }
+
+#[test]
+fn a_bare_name_is_found_on_the_specs_path() {
+    if !runs_scripts() {
+        return;
+    }
+    let fs = file_system::Rooted::temp().unwrap();
+    let dir = os::fixture("/tools");
+    fs.create_dir_all(&dir, os::Mode::DIR).unwrap();
+    fixture_program::install_program(&fs, &dir.join("demo-term"), "exit 4").unwrap();
+    let real = fs.real_path(&dir).unwrap();
+    let spec = Spec::new("demo-term").envs([("PATH", real.as_os_str())]);
+    let out = run_terminal(&spec, &Stop::new(), |_| {}).unwrap();
+    assert_eq!(out.status.code(), Some(4));
+}

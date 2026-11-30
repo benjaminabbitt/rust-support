@@ -114,7 +114,7 @@ pub fn run_terminal_with(
 }
 
 fn command(spec: &Spec) -> Command {
-    let mut command = Command::new(&spec.program);
+    let mut command = Command::new(spec.program_path());
     command
         .args(&spec.args)
         .env_clear()

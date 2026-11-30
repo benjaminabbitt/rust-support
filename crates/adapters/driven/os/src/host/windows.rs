@@ -272,3 +272,12 @@ pub(crate) fn post_local(
         "no local stream socket is posted to on Windows",
     ))
 }
+
+/// Windows' search is `Flavor::candidates`'; nothing is resolved here.
+pub(crate) fn resolve_program(
+    program: &std::ffi::OsStr,
+    _path: Option<&std::ffi::OsStr>,
+    _cwd: Option<&std::path::Path>,
+) -> std::ffi::OsString {
+    program.to_os_string()
+}

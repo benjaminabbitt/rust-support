@@ -266,3 +266,19 @@ mod unix {
         (sid, pgid)
     }
 }
+
+#[test]
+fn test_resolve_program_gives_a_name_with_a_slash_back_as_given() {
+    let out = super::resolve_program(std::ffi::OsStr::new("./sub/prog"), None, None);
+    assert_eq!(out, std::ffi::OsString::from("./sub/prog"));
+}
+
+#[test]
+fn test_resolve_program_finds_a_program_the_system_has_on_unix_only() {
+    let out = super::resolve_program(std::ffi::OsStr::new("sh"), None, None);
+    if crate::host().flavor() == crate::Flavor::Unix {
+        assert!(out.to_string_lossy().ends_with("/sh"), "{out:?}");
+    } else {
+        assert_eq!(out, std::ffi::OsString::from("sh"));
+    }
+}
