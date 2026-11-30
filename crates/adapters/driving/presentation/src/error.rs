@@ -4,7 +4,7 @@ use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 
-use crate::{Locales, Source};
+use crate::{Format, Locales, Source};
 
 /// This crate's en-US messages; every [`Catalog`](crate::Catalog) holds
 /// them. The text of `locales/en-US/messages.ftl`, its ids under the
@@ -37,6 +37,17 @@ pub const LOCALES: Locales = (
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct UnknownFormat {
     pub value: String,
+}
+
+/// Why an application's [`Extension`](crate::line::Extension) was not added to
+/// a line's `ext`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ExtensionRefused {
+    /// Its key is one `ext` keeps for itself.
+    Reserved { key: String },
+    /// It does not serialize as an object, so it cannot begin with its
+    /// `tidemark`.
+    NotAnObject { key: String },
 }
 
 /// A crate's catalog that cannot be loaded: it does not parse, or it
@@ -75,6 +86,13 @@ impl fmt::Display for Unrendered {
     }
 }
 
+impl fmt::Display for ExtensionRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for ExtensionRefused {}
 impl std::error::Error for UnknownFormat {}
 impl std::error::Error for CatalogError {}
 impl std::error::Error for Unrendered {}
@@ -85,7 +103,10 @@ impl Diagnostic for UnknownFormat {
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
-        vec![("value", self.value.as_str().into())]
+        vec![
+            ("value", self.value.as_str().into()),
+            ("known", known_formats().into()),
+        ]
     }
 }
 
@@ -121,12 +142,40 @@ impl Diagnostic for Unrendered {
     }
 }
 
+impl Diagnostic for ExtensionRefused {
+    fn code(&self) -> &str {
+        match self {
+            ExtensionRefused::Reserved { .. } => code!("extension-reserved"),
+            ExtensionRefused::NotAnObject { .. } => code!("extension-not-an-object"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            ExtensionRefused::Reserved { key } | ExtensionRefused::NotAnObject { key } => {
+                vec![("key", key.as_str().into())]
+            }
+        }
+    }
+}
+
+/// The formats of this build, as a sentence names them: `text or json`, or
+/// `text, json or yaml`.
+fn known_formats() -> String {
+    let names = Format::names();
+    match names.split_last() {
+        Some((last, [])) => (*last).to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// One value of every error this crate defines, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(UnknownFormat {
-            value: "yaml".to_string(),
+            value: "xml".to_string(),
         }),
         Box::new(CatalogError {
             source: "demo".to_string(),
@@ -138,6 +187,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Unrendered::Unformattable {
             code: "x-busy".to_string(),
             detail: "unknown variable: $attempts".to_string(),
+        }),
+        Box::new(ExtensionRefused::Reserved {
+            key: "trace".to_string(),
+        }),
+        Box::new(ExtensionRefused::NotAnObject {
+            key: "demo".to_string(),
         }),
     ]
 }

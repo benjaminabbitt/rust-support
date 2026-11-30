@@ -15,13 +15,16 @@ fn arg_names(d: &dyn Diagnostic) -> Vec<&str> {
 fn test_each_error_says_what_failed_in_its_catalog_english() {
     let catalog = Catalog::en_us(&[]).expect("the catalog loads");
     let english: Vec<String> = diagnostic_samples().iter().map(|d| d.english()).collect();
+    let formats = crate::FORMATS_SAID;
     assert_eq!(
         english,
         [
-            "the format yaml is not one of text or json",
+            &format!("the format xml is not one of {formats}"),
             "the demo message catalog cannot be loaded: Expected a value",
             "no catalog has a message for x-busy",
             "the message for x-busy cannot be filled in: unknown variable: $attempts",
+            "the extension key trace is one the line keeps for itself",
+            "the extension demo is not an object, so it cannot carry its tidemark",
         ]
     );
     for sample in diagnostic_samples() {

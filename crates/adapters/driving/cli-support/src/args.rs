@@ -16,8 +16,10 @@ pub fn emit<T: Serialize>(
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<()> {
     match format {
-        Format::Json => write_json(out, value),
         Format::Text => text(out),
+        // Every structured format is written as JSON here: this function
+        // writes content, which `Render` and `write_entry` give other forms.
+        _ => write_json(out, value),
     }
 }
 

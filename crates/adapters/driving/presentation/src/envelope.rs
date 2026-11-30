@@ -16,17 +16,17 @@ use crate::Catalog;
 ///
 /// `args` keeps the diagnostic's own order and is `{}` when it has none; a
 /// nested cause is an envelope.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct Envelope {
     code: String,
     args: Args,
     message: String,
 }
 
-#[derive(Debug)]
-struct Args(Vec<(String, Value)>);
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Args(Vec<(String, Value)>);
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(untagged)]
 enum Value {
     Int(i64),
@@ -37,25 +37,30 @@ enum Value {
 
 impl Envelope {
     pub(crate) fn of(catalog: &Catalog, d: &dyn Diagnostic) -> Envelope {
-        let args = d
-            .args()
-            .into_iter()
-            .map(|(name, arg)| {
-                let value = match arg {
-                    Arg::Int(n) => Value::Int(n),
-                    Arg::Uint(n) => Value::Uint(n),
-                    Arg::Str(s) => Value::Str(s),
-                    Arg::Nested(cause) => Value::Nested(Box::new(Envelope::of(catalog, &*cause))),
-                };
-                (name.to_string(), value)
-            })
-            .collect();
         Envelope {
             code: d.code().to_string(),
-            args: Args(args),
+            args: args_of(catalog, d),
             message: catalog.message(d),
         }
     }
+}
+
+/// `d`'s args in its own order, a nested cause an envelope.
+pub(crate) fn args_of(catalog: &Catalog, d: &dyn Diagnostic) -> Args {
+    let args = d
+        .args()
+        .into_iter()
+        .map(|(name, arg)| {
+            let value = match arg {
+                Arg::Int(n) => Value::Int(n),
+                Arg::Uint(n) => Value::Uint(n),
+                Arg::Str(s) => Value::Str(s),
+                Arg::Nested(cause) => Value::Nested(Box::new(Envelope::of(catalog, &*cause))),
+            };
+            (name.to_string(), value)
+        })
+        .collect();
+    Args(args)
 }
 
 impl Serialize for Args {

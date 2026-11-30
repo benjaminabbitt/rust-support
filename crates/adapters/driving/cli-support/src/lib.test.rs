@@ -474,8 +474,6 @@ fn said(failure: &Failure, format: Format) -> String {
     String::from_utf8(err).expect("utf-8")
 }
 
-const ALONE_JSON: &str = "{\n  \"code\": \"note\",\n  \"args\": {\n    \"text\": \"it broke\",\n    \"remedy\": \"mend it\"\n  },\n  \"message\": \"it broke\",\n  \"fix\": \"mend it\"\n}\n";
-
 #[test]
 fn test_a_new_failure_has_no_refusals() {
     assert!(Failure::new(Note("x", ""), Exit::REFUSED)
@@ -502,46 +500,71 @@ fn test_refusals_keep_the_order_they_are_added_in() {
     );
 }
 
+fn said_line(failure: &Failure) -> serde_json::Value {
+    let json = said(failure, Format::Json);
+    assert_eq!(json.matches('\n').count(), 1, "one line: {json}");
+    serde_json::from_str(&json).expect("one json document")
+}
+
 #[test]
-fn test_a_failure_without_refusals_is_its_envelope_and_fix_alone() {
-    let failure = refused(Vec::new());
-    assert_eq!(said(&failure, Format::Json), ALONE_JSON);
+fn test_a_failure_without_refusals_is_one_line_with_its_fix_as_a_help_child() {
+    let line = said_line(&refused(Vec::new()));
+    assert_eq!(line["source"], "demo");
+    assert_eq!(line["code"], "note");
+    assert_eq!(line["level"], "error");
+    assert_eq!(line["message"], "it broke");
+    assert_eq!(line["ext"]["exit"], 49);
+    assert_eq!(line["children"].as_array().unwrap().len(), 1);
+    assert_eq!(line["children"][0]["level"], "help");
+    assert_eq!(line["children"][0]["message"], "mend it");
+    assert_eq!(
+        said(&refused(Vec::new()), Format::Text),
+        "demo: error: it broke\n  help: mend it\n"
+    );
+}
+
+#[test]
+fn test_a_failure_without_a_fix_message_has_no_help_child() {
+    let failure = Failure::new(Plain, Exit::REFUSED);
+    assert_eq!(said_line(&failure)["children"], serde_json::json!([]));
     assert_eq!(
         said(&failure, Format::Text),
-        "demo: it broke\n  fix: mend it\n"
+        "demo: error: no \"remedy\" here\n"
     );
-    let mut alone = Vec::new();
-    presentation::write_json(
-        &mut alone,
-        &Reported::of(&both_catalog(), &Note("it broke", "mend it")),
-    )
-    .expect("written");
-    assert_eq!(String::from_utf8(alone).expect("utf-8"), ALONE_JSON);
 }
 
 #[test]
-fn test_a_failure_without_a_fix_message_has_no_fix_key_or_line() {
-    let failure = Failure::new(Plain, Exit::REFUSED);
+fn test_refusals_under_json_are_children_in_order_each_with_its_own_fix() {
+    let line = said_line(&refused(two_refusals()));
+    let children = line["children"].as_array().unwrap();
+    let said: Vec<(&str, &str)> = children
+        .iter()
+        .map(|c| (c["level"].as_str().unwrap(), c["message"].as_str().unwrap()))
+        .collect();
     assert_eq!(
-        said(&failure, Format::Json),
-        "{\n  \"code\": \"plain\",\n  \"args\": {\n    \"text\": \"no \\\"remedy\\\" here\"\n  },\n  \"message\": \"no \\\"remedy\\\" here\"\n}\n"
+        said,
+        [
+            ("help", "mend it"),
+            ("error", "first"),
+            ("error", "no \"remedy\" here")
+        ]
     );
-    assert_eq!(said(&failure, Format::Text), "demo: no \"remedy\" here\n");
+    assert_eq!(children[1]["code"], "note");
+    assert_eq!(children[1]["children"][0]["message"], "do one");
+    assert_eq!(children[2]["children"], serde_json::json!([]));
 }
 
 #[test]
-fn test_refusals_under_json_are_a_list_in_order_each_with_its_fix_when_it_has_one() {
-    assert_eq!(
-        said(&refused(two_refusals()), Format::Json),
-        "{\n  \"code\": \"note\",\n  \"args\": {\n    \"text\": \"it broke\",\n    \"remedy\": \"mend it\"\n  },\n  \"message\": \"it broke\",\n  \"fix\": \"mend it\",\n  \"refusals\": [\n    {\n      \"code\": \"note\",\n      \"args\": {\n        \"text\": \"first\",\n        \"remedy\": \"do one\"\n      },\n      \"message\": \"first\",\n      \"fix\": \"do one\"\n    },\n    {\n      \"code\": \"plain\",\n      \"args\": {\n        \"text\": \"no \\\"remedy\\\" here\"\n      },\n      \"message\": \"no \\\"remedy\\\" here\"\n    }\n  ]\n}\n"
-    );
-}
-
-#[test]
-fn test_refusals_under_text_follow_the_failure_each_with_its_fix_line() {
+fn test_refusals_under_text_are_indented_under_the_failure_each_with_its_fix() {
     assert_eq!(
         said(&refused(two_refusals()), Format::Text),
-        "demo: it broke\n  fix: mend it\ndemo: first\n  fix: do one\ndemo: no \"remedy\" here\n"
+        concat!(
+            "demo: error: it broke\n",
+            "  help: mend it\n",
+            "  error: first\n",
+            "    help: do one\n",
+            "  error: no \"remedy\" here\n"
+        )
     );
 }
 

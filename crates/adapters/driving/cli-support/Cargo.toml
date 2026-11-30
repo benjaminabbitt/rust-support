@@ -12,11 +12,27 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 clap.workspace = true
 exit-code.workspace = true
+# The mint and the trace a voice holds.
+occurrence.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }
+occurrence = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+serde_json.workspace = true
+fluent-syntax.workspace = true
+
+[features]
+# One value of every error here (`diagnostic_samples`), for a catalog test.
+test-support = []
+# YAML lines: presentation's.
+yaml = ["presentation/yaml"]
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
 
 [lints]
 workspace = true

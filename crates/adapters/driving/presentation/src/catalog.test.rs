@@ -185,11 +185,14 @@ fn test_a_locales_message_is_its_own_and_the_rest_fall_back_to_en_us() {
         "the message falls back, its nested cause is translated"
     );
     let unknown = crate::UnknownFormat {
-        value: "yaml".to_string(),
+        value: "xml".to_string(),
     };
     assert_eq!(
         german.render(&unknown),
-        Ok("the format yaml is not one of text or json".to_string()),
+        Ok(format!(
+            "the format xml is not one of {}",
+            crate::FORMATS_SAID
+        )),
         "this crate's own messages fall back too"
     );
 }
@@ -284,4 +287,168 @@ fn test_a_locales_catalog_holds_its_plural_rules() {
         polish.render(&Report::new("few-n").arg("n", 3u32)),
         Ok("kilka".to_string())
     );
+}
+
+mod line {
+    //! A diagnostic as a line: `Catalog::fix`, `line` and `child`.
+
+    use coded_diagnostic::{Docs, Report, Severity};
+    use serde_json::{json, Value};
+
+    use crate::{Catalog, Fingerprint};
+
+    const SOURCE: crate::Source = (
+        "demo",
+        "demo-busy = the store { $path } is busy\n\
+         demo-busy-fix = close the other { $path } user\n\
+         demo-blank = nothing happened\n\
+         demo-blank-fix = { \"\" }\n\
+         demo-wrapped = it wrapped: { $error }\n\
+         demo-also = also { $path }\n",
+    );
+
+    fn catalog() -> Catalog {
+        Catalog::en_us(&[SOURCE]).expect("the catalog loads")
+    }
+
+    fn busy() -> Report {
+        Report::new("demo-busy").arg("path", "/db")
+    }
+
+    const DOCS: [(&str, Docs); 1] = [("demo", Docs::anchored("https://docs.test/demo.md"))];
+
+    #[test]
+    fn test_the_fix_is_the_codes_fix_message() {
+        assert_eq!(
+            catalog().fix(&busy()),
+            Some("close the other /db user".to_string())
+        );
+    }
+
+    #[test]
+    fn test_no_fix_message_is_no_fix() {
+        assert_eq!(
+            catalog().fix(&Report::new("demo-also").arg("path", "x")),
+            None
+        );
+    }
+
+    #[test]
+    fn test_a_fix_that_says_nothing_is_no_fix() {
+        assert_eq!(catalog().fix(&Report::new("demo-blank")), None);
+    }
+
+    #[test]
+    fn test_a_line_carries_the_diagnostics_message_code_and_source() {
+        let line = catalog().line("prog", &busy(), &DOCS);
+        assert_eq!(line.source, "prog");
+        assert_eq!(line.message, "the store /db is busy");
+        assert_eq!(line.code, "demo-busy");
+        assert_eq!(line.level, Severity::Error);
+        assert_eq!(line.id, None);
+        assert_eq!(line.fingerprint, None);
+    }
+
+    #[test]
+    fn test_a_lines_level_is_the_diagnostics_severity() {
+        let warning = busy().with_severity(Severity::Warning);
+        assert_eq!(
+            catalog().line("p", &warning, &DOCS).level,
+            Severity::Warning
+        );
+    }
+
+    #[test]
+    fn test_a_line_carries_the_diagnostics_tags_and_fingerprint() {
+        let tagged = busy().with_tag("deprecated").with_identity(["path"]);
+        let line = catalog().line("p", &tagged, &DOCS);
+        assert_eq!(line.tags, ["deprecated"]);
+        assert_eq!(line.fingerprint, Fingerprint::of(&tagged));
+        assert!(line.fingerprint.is_some());
+    }
+
+    #[test]
+    fn test_a_lines_fix_is_a_help_child_without_a_code() {
+        let line = catalog().line("p", &busy(), &DOCS);
+        assert_eq!(line.children.len(), 1);
+        assert_eq!(line.children[0].message, "close the other /db user");
+        assert_eq!(line.children[0].level, Severity::Help);
+        assert_eq!(line.children[0].code, None);
+    }
+
+    #[test]
+    fn test_related_diagnostics_are_children_before_the_fix() {
+        let also = Report::new("demo-also")
+            .arg("path", "/x")
+            .with_severity(Severity::Note);
+        let line = catalog().line("p", &busy().with_related(&also), &DOCS);
+        let said: Vec<(&str, Severity, Option<&str>)> = line
+            .children
+            .iter()
+            .map(|c| (c.message.as_str(), c.level, c.code.as_deref()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("also /x", Severity::Note, Some("demo-also")),
+                ("close the other /db user", Severity::Help, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_child_is_its_message_code_level_and_its_own_fix() {
+        let child = catalog().child(&busy());
+        assert_eq!(child.message, "the store /db is busy");
+        assert_eq!(child.code.as_deref(), Some("demo-busy"));
+        assert_eq!(child.level, Severity::Error);
+        assert_eq!(child.children.len(), 1);
+        assert_eq!(child.children[0].level, Severity::Help);
+    }
+
+    #[test]
+    fn test_the_args_are_the_diagnostics_with_a_cause_nested() {
+        let wrapped =
+            Report::new("demo-wrapped").arg("error", coded_diagnostic::Arg::nested(&busy()));
+        let line = catalog().line("p", &wrapped, &DOCS);
+        let value = serde_json::to_value(&line).unwrap();
+        assert_eq!(
+            value["ext"]["args"],
+            json!({"error": {
+                "code": "demo-busy",
+                "args": {"path": "/db"},
+                "message": "the store /db is busy"
+            }})
+        );
+        assert_eq!(value["message"], "it wrapped: the store /db is busy");
+    }
+
+    #[test]
+    fn test_the_url_is_the_crates_docs_unless_the_diagnostic_has_its_own() {
+        let line = catalog().line("p", &busy(), &DOCS);
+        let value = serde_json::to_value(&line).unwrap();
+        assert_eq!(
+            value["ext"]["url"],
+            json!("https://docs.test/demo.md#demo-busy")
+        );
+        let own = busy().with_url("https://own.test/x");
+        let value = serde_json::to_value(catalog().line("p", &own, &DOCS)).unwrap();
+        assert_eq!(value["ext"]["url"], json!("https://own.test/x"));
+        let value = serde_json::to_value(catalog().line("p", &busy(), &[])).unwrap();
+        assert!(value["ext"].get("url").is_none(), "{value}");
+    }
+
+    #[test]
+    fn test_a_line_from_the_catalog_is_sealed_with_its_plain_text() {
+        let line = catalog().line("prog", &busy(), &DOCS);
+        assert_eq!(
+            line.rendered.as_deref(),
+            Some("prog: error: the store /db is busy\n  help: close the other /db user\n")
+        );
+        let value: Value = serde_json::to_value(&line).unwrap();
+        assert_eq!(
+            value["rendered"],
+            line.rendered.clone().map_or(Value::Null, Value::from)
+        );
+    }
 }

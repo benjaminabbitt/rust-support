@@ -211,9 +211,12 @@ dependencies = [
  "clap",
  "coded-diagnostic",
  "exit-code",
+ "fluent-syntax",
  "mutants",
+ "occurrence",
  "presentation",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -761,7 +764,10 @@ dependencies = [
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
+ "fnv-hash",
+ "occurrence",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "unic-langid",
  "unicode-width",

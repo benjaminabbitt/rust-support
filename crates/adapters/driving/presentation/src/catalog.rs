@@ -3,13 +3,17 @@
 
 use std::fmt::Display;
 
-use coded_diagnostic::{Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic, Docs, Severity};
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use fluent_langneg::{negotiate_languages, NegotiationStrategy};
 use unic_langid::LanguageIdentifier;
 
-use crate::{locale, CatalogError, Envelope, Unrendered, EN_US, LOCALES};
+use crate::ext::Ext;
+use crate::line::{Child, Line};
+use crate::{
+    envelope, locale, CatalogError, Envelope, Fingerprint, FixOf, Unrendered, EN_US, LOCALES,
+};
 
 /// A crate's catalog: its name and its text, embedded (its
 /// `locales/<locale>/messages.ftl` under its name:
@@ -120,6 +124,67 @@ impl Catalog {
     /// in its turn.
     pub fn envelope(&self, d: &dyn Diagnostic) -> Envelope {
         Envelope::of(self, d)
+    }
+
+    /// The remedy of `d`: the message of its `<code>-fix` id, where the
+    /// catalog has one that says something.
+    pub fn fix(&self, d: &dyn Diagnostic) -> Option<String> {
+        let fix = self.render(&FixOf(d, format!("{}-fix", d.code()))).ok()?;
+        (!fix.trim().is_empty()).then_some(fix)
+    }
+
+    /// `d` as a [`Line`] said by `source`: its message, code, level (its
+    /// [`severity`](Diagnostic::severity)), tags, fingerprint, `ext.args`
+    /// and, from `docs` (each crate's `DOCS`), `ext.url`; its related
+    /// diagnostics and its fix as children. The line has no id, trace or
+    /// exit: the voice that says it adds them.
+    pub fn line(&self, source: &str, d: &dyn Diagnostic, docs: &[(&str, Docs)]) -> Line {
+        let mut ext = Ext::of(envelope::args_of(self, d));
+        if let Some(url) = coded_diagnostic::url_for(docs, d) {
+            ext = ext.with_url(url);
+        }
+        Line {
+            source: source.to_string(),
+            message: self.message(d),
+            code: d.code().to_string(),
+            level: d.severity(),
+            tags: d.tags().into_iter().map(String::from).collect(),
+            id: None,
+            fingerprint: Fingerprint::of(d),
+            children: self.children_of(d),
+            rendered: None,
+            ext,
+        }
+        .seal()
+    }
+
+    /// `d` as a child of another diagnostic's line: its message, code and
+    /// level, with its related diagnostics and its fix under it.
+    pub fn child(&self, d: &dyn Diagnostic) -> Child {
+        Child {
+            message: self.message(d),
+            code: Some(d.code().to_string()),
+            level: d.severity(),
+            children: self.children_of(d),
+            rendered: None,
+        }
+    }
+
+    /// What goes under `d`: its related diagnostics, then its fix as a
+    /// `help`.
+    fn children_of(&self, d: &dyn Diagnostic) -> Vec<Child> {
+        let fix = self.fix(d).map(|message| Child {
+            message,
+            code: None,
+            level: Severity::Help,
+            children: Vec::new(),
+            rendered: None,
+        });
+        d.related()
+            .into_iter()
+            .map(|related| self.child(related))
+            .chain(fix)
+            .collect()
     }
 
     fn value(&self, arg: Arg) -> FluentValue<'static> {

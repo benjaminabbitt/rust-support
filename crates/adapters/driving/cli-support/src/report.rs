@@ -28,11 +28,11 @@ pub fn report_failure(
     err: &mut dyn Write,
 ) -> io::Result<()> {
     match (format, text) {
-        (Format::Json, _) => write_json(err, &catalog.envelope(error)),
         (Format::Text, ReportText::Prefixed) => {
             writeln!(err, "{program}: {}", catalog.message(error))
         }
         (Format::Text, ReportText::Verbatim) => write!(err, "{}", catalog.message(error)),
+        (_, _) => write_json(err, &catalog.envelope(error)),
     }
 }
 
@@ -88,13 +88,13 @@ pub fn say_failure(
     err: &mut dyn Write,
 ) -> io::Result<()> {
     match format {
-        Format::Json => write_json(err, &Reported::with_refusals(catalog, error, refusals)),
         Format::Text => {
             say_one(program, catalog, error, err)?;
             refusals
                 .iter()
                 .try_for_each(|refusal| say_one(program, catalog, &**refusal, err))
         }
+        _ => write_json(err, &Reported::with_refusals(catalog, error, refusals)),
     }
 }
 

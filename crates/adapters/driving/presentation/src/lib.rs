@@ -1,6 +1,7 @@
 //! Presentation at the driving edge, for any domain: a command line, a
 //! server. The core hands up typed values; this crate turns them into one
-//! of two formats, [`Format::Json`] for jq and other programs and
+//! of two formats (a third, YAML, behind the `yaml` feature),
+//! [`Format::Json`] for jq and other programs and
 //! [`Format::Text`] (UTF-8) for a person, and renders diagnostics from
 //! Fluent catalogs.
 //!
@@ -24,6 +25,11 @@
 //!   `LC_ALL`, `LC_MESSAGES` and `LANG` as the binary passes them in
 //!   (`locale::detect(|name| std::env::var(name).ok())`; nothing here reads
 //!   the environment), and en-US, [`locale::fallback`].
+//! - [`line`](mod@line): a diagnostic as one structured [`Line`](line::Line) (rustc-like
+//!   at the top level; spans, a bug's report, the trace and an
+//!   application's own part under `ext`), [`Fingerprint`], [`Style`] (colour
+//!   and level symbols for a terminal) and [`write_entry`]: one entry in one
+//!   write, flushed. [`Catalog::line`] makes a line of a diagnostic.
 //! - [`text`]: display-width columns and headlines.
 //! - `english` (behind the `test-support` feature): a diagnostic's en-US
 //!   message from catalogs, for the tests that hold its English to an
@@ -34,22 +40,34 @@
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
 pub mod english;
+mod entry;
 mod envelope;
 mod error;
+mod ext;
+mod fingerprint;
+mod fix;
 mod format;
+pub mod line;
 pub mod locale;
+mod style;
 pub mod text;
+#[cfg(feature = "yaml")]
+mod yaml;
 
 use std::io::{self, Write};
 
 use serde::Serialize;
 
 pub use catalog::{Catalog, Locales, Source};
+pub use entry::{write_entry, write_entry_styled};
 pub use envelope::Envelope;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{CatalogError, UnknownFormat, Unrendered, DOCS, EN_US, LOCALES};
+pub use error::{CatalogError, ExtensionRefused, UnknownFormat, Unrendered, DOCS, EN_US, LOCALES};
+pub use fingerprint::Fingerprint;
+pub use fix::FixOf;
 pub use format::Format;
+pub use style::Style;
 pub use unic_langid::LanguageIdentifier;
 
 /// A value a driving adapter answers with, in both formats.
@@ -68,6 +86,8 @@ pub fn render(out: &mut dyn Write, format: Format, view: &impl Render) -> io::Re
     match format {
         Format::Text => view.text(out),
         Format::Json => write_json(out, &view.json()),
+        #[cfg(feature = "yaml")]
+        Format::Yaml => out.write_all(yaml::document(&view.json())?.as_bytes()),
     }
 }
 
@@ -84,6 +104,12 @@ pub fn write_json_line<T: Serialize + ?Sized>(out: &mut dyn Write, value: &T) ->
     writeln!(out)?;
     out.flush()
 }
+
+/// The formats of this build, as the unknown-format message names them.
+#[cfg(all(test, not(feature = "yaml")))]
+const FORMATS_SAID: &str = "text or json";
+#[cfg(all(test, feature = "yaml"))]
+const FORMATS_SAID: &str = "text, json or yaml";
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

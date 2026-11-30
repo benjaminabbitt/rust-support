@@ -76,20 +76,13 @@ pub fn loadout(
 ) -> Result<(), LoadoutError> {
     if let Some(Asked::Format(format)) = asked {
         return Err(LoadoutError::Format {
-            format: format_name(format).to_string(),
+            format: format.name().to_string(),
         });
     }
     out.write_all(document.as_bytes())
         .map_err(|e| LoadoutError::Output {
             detail: e.to_string(),
         })
-}
-
-fn format_name(format: Format) -> &'static str {
-    match format {
-        Format::Text => "text",
-        Format::Json => "json",
-    }
 }
 
 #[cfg(test)]

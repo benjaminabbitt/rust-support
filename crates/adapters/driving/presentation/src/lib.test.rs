@@ -32,6 +32,12 @@ fn test_a_view_renders_as_its_text_or_its_json() {
     assert_eq!(rendered(Format::Json, &view), "[\n  1,\n  2\n]\n");
 }
 
+#[cfg(feature = "yaml")]
+#[test]
+fn test_a_view_renders_as_one_yaml_document_under_yaml() {
+    assert_eq!(rendered(Format::Yaml, &Count(vec![1, 2])), "- 1\n- 2\n");
+}
+
 #[test]
 fn test_json_is_one_indented_document_and_a_newline() {
     let mut out = Vec::new();
@@ -85,17 +91,18 @@ fn dependencies(manifest: &str) -> Vec<&str> {
 }
 
 // The diagnostics are coded-diagnostic's, whose `Display` is a key and
-// its args, never English. Presentation renders that trait alone, and
-// depends on no other crate of this workspace.
+// its args, never English. Presentation renders that trait, and depends on no
+// other crate of this workspace but the two pure helpers a line is made of
+// (the hash of its fingerprint, its ids and trace context).
 #[test]
-fn test_it_depends_on_no_crate_of_this_workspace_but_diagnostic() {
+fn test_it_depends_on_no_crate_of_this_workspace_but_the_line_s_pure_helpers() {
     let workspace = include_str!("../../../../../Cargo.toml");
     let members: Vec<&str> = workspace
         .lines()
         .map(str::trim)
         .filter(|line| line.contains("{ path = \"crates/"))
         .filter_map(|line| line.split([' ', '=']).next())
-        .filter(|name| *name != "coded-diagnostic")
+        .filter(|name| !["coded-diagnostic", "fnv-hash", "occurrence"].contains(name))
         .collect();
     assert!(
         members.contains(&"file-system"),
@@ -104,10 +111,12 @@ fn test_it_depends_on_no_crate_of_this_workspace_but_diagnostic() {
     assert!(members.contains(&"cli-support"), "{members:?}");
     let mine = dependencies(include_str!("../Cargo.toml"));
     assert!(mine.contains(&"coded-diagnostic"), "{mine:?}");
+    assert!(mine.contains(&"fnv-hash"), "{mine:?}");
+    assert!(mine.contains(&"occurrence"), "{mine:?}");
     let domain: Vec<&&str> = mine.iter().filter(|name| members.contains(name)).collect();
     assert!(
         domain.is_empty(),
         "presentation is reused by every binary, so it is domain-free, and renders \
-         coded-diagnostic's diagnostics alone: {domain:?}"
+         coded-diagnostic's diagnostics (and the pure helpers a line is made of): {domain:?}"
     );
 }

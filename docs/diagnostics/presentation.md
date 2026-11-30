@@ -10,6 +10,22 @@ the { $source } message catalog cannot be loaded: { $ext_err_txt }
 
 Args: `ext_err_txt`, `source`.
 
+## presentation-extension-not-an-object
+
+```fluent
+the extension { $key } is not an object, so it cannot carry its tidemark
+```
+
+Args: `key`.
+
+## presentation-extension-reserved
+
+```fluent
+the extension key { $key } is one the line keeps for itself
+```
+
+Args: `key`.
+
 ## presentation-unformattable
 
 ```fluent
@@ -29,7 +45,7 @@ Args: `code`.
 ## presentation-unknown-format
 
 ```fluent
-the format { $value } is not one of text or json
+the format { $value } is not one of { $known }
 ```
 
-Args: `value`.
+Args: `known`, `value`.

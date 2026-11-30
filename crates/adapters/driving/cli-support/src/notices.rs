@@ -1,10 +1,10 @@
 //! What a command noticed, said on the error stream: a warning, and what to
 //! do about it (Go's `clidiag.Warn`).
 
-use std::fmt;
 use std::io::Write;
 
-use coded_diagnostic::{Arg, Diagnostic};
+use coded_diagnostic::Diagnostic;
+pub use presentation::FixOf;
 use presentation::{write_json, write_json_line, Catalog, Format};
 use serde::Serialize;
 
@@ -17,31 +17,6 @@ struct Warning<'a> {
     warning: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     remedy: &'a str,
-}
-
-/// The remedy of a diagnostic: its code with `-fix`, and its args.
-pub struct FixOf<'a>(pub &'a dyn Diagnostic, pub String);
-
-impl fmt::Debug for FixOf<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FixOf({})", self.1)
-    }
-}
-
-impl fmt::Display for FixOf<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        coded_diagnostic::display(self, f)
-    }
-}
-
-impl Diagnostic for FixOf<'_> {
-    fn code(&self) -> &str {
-        &self.1
-    }
-
-    fn args(&self) -> Vec<(&str, Arg)> {
-        self.0.args()
-    }
 }
 
 /// The remedy of `d` in `catalog`, where it has the `<code>-fix` id.
@@ -63,15 +38,6 @@ pub fn say_notices<N: Diagnostic>(
         let message = catalog.message(notice);
         let remedy = fix_of(catalog, notice).unwrap_or_default();
         let _ = match format {
-            Format::Json => write_json_line(
-                err,
-                &Warning {
-                    prog: program,
-                    code: notice.code(),
-                    warning: &message,
-                    remedy: &remedy,
-                },
-            ),
             Format::Text => {
                 let head = writeln!(err, "{program}: warning: {message}");
                 if remedy.is_empty() {
@@ -80,6 +46,15 @@ pub fn say_notices<N: Diagnostic>(
                     head.and_then(|()| writeln!(err, "  fix: {remedy}"))
                 }
             }
+            _ => write_json_line(
+                err,
+                &Warning {
+                    prog: program,
+                    code: notice.code(),
+                    warning: &message,
+                    remedy: &remedy,
+                },
+            ),
         };
     }
 }
@@ -94,7 +69,7 @@ pub fn say_warning(
     err: &mut dyn Write,
 ) {
     let _ = match format {
-        Format::Json => write_json(err, &catalog.envelope(notice)),
         Format::Text => writeln!(err, "{program}: {}", catalog.message(notice)),
+        _ => write_json(err, &catalog.envelope(notice)),
     };
 }
