@@ -41,6 +41,7 @@ file-lock = { path = "crates/adapters/driven/file-lock" }
 # Localizable errors (pure), and their rendering at the driving edge.
 coded-diagnostic = { path = "crates/core/domain/coded-diagnostic" }
 occurrence = { path = "crates/core/domain/occurrence" }
+diagnostic-read = { path = "crates/core/domain/diagnostic-read" }
 occurrence-mint = { path = "crates/root/lib/occurrence-mint" }
 presentation = { path = "crates/adapters/driving/presentation" }
 # A test's scratch directory, for a crate below the file-system seam.

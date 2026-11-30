@@ -1,0 +1,21 @@
+[package]
+name = "diagnostic-read"
+version = "0.1.0"
+description = "The reader of the diagnostic line: the current line, today's unstamped shapes through a tidemark step, a newer line as a rustc-like view, an application's extension through its own registry; pure: text and JSON values in, no I/O"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+# The versions of a line, and of an application's extension.
+tidemark.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

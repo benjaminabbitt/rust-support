@@ -93,7 +93,10 @@ fn dependencies(manifest: &str) -> Vec<&str> {
 // The diagnostics are coded-diagnostic's, whose `Display` is a key and
 // its args, never English. Presentation renders that trait, and depends on no
 // other crate of this workspace but the two pure helpers a line is made of
-// (the hash of its fingerprint, its ids and trace context).
+// (the hash of its fingerprint, its ids and trace context). Its tests read
+// the lines it writes back with `diagnostic-read` and an application's
+// extension registry (`tidemark`): dev-dependencies, listed below, that no
+// build of the crate links.
 #[test]
 fn test_it_depends_on_no_crate_of_this_workspace_but_the_line_s_pure_helpers() {
     let workspace = include_str!("../../../../../Cargo.toml");
@@ -102,7 +105,16 @@ fn test_it_depends_on_no_crate_of_this_workspace_but_the_line_s_pure_helpers() {
         .map(str::trim)
         .filter(|line| line.contains("{ path = \"crates/"))
         .filter_map(|line| line.split([' ', '=']).next())
-        .filter(|name| !["coded-diagnostic", "fnv-hash", "occurrence"].contains(name))
+        .filter(|name| {
+            ![
+                "coded-diagnostic",
+                "fnv-hash",
+                "occurrence",
+                "diagnostic-read",
+                "tidemark",
+            ]
+            .contains(name)
+        })
         .collect();
     assert!(
         members.contains(&"file-system"),

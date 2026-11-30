@@ -32,6 +32,10 @@ unicode-width.workspace = true
 serde-saphyr = { workspace = true, features = ["serialize"], optional = true }
 
 [dev-dependencies]
+# What the lines this crate writes read as: the reader's tests of them.
+diagnostic-read.workspace = true
+# The registry of an application's extension those tests read through.
+tidemark.workspace = true
 # The catalog test reads this crate's catalog's messages and variables.
 fluent-syntax.workspace = true
 # A deterministic mint for the lines' ids and traces.

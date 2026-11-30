@@ -17,6 +17,8 @@ occurrence.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+# What the shapes this crate writes read as: the reader's tests of them.
+diagnostic-read.workspace = true
 presentation = { workspace = true, features = ["test-support"] }
 occurrence = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

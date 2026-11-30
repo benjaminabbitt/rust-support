@@ -210,6 +210,7 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "coded-diagnostic",
+ "diagnostic-read",
  "exit-code",
  "fluent-syntax",
  "mutants",
@@ -266,6 +267,17 @@ name = "countme"
 version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636"
+
+[[package]]
+name = "diagnostic-read"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "serde",
+ "serde_json",
+ "tidemark",
+]
 
 [[package]]
 name = "displaydoc"
@@ -761,6 +773,7 @@ name = "presentation"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
+ "diagnostic-read",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
@@ -769,6 +782,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "tidemark",
  "unic-langid",
  "unicode-width",
 ]
