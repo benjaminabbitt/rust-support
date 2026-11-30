@@ -20,11 +20,10 @@
 //! test threads fork is exposed until its writers' copies are gone.
 //!
 //! On Windows there is no symlink privilege to rely on, so the program is a
-//! `<program>.cmd` the process writes whole ([`WINDOWS_SHIM`]): a batch file
-//! found by a PATHEXT search, which runs `<program>.body` with Git for
-//! Windows' `sh`. A `.cmd` is run by `cmd.exe`, which reads it; no executable
-//! is ever written, so ETXTBSY (a unix error) has no Windows counterpart.
-//! Both forms need `sh`: where none is found the program fails when run.
+//! `<program>.exe` the process writes whole ([`WINDOWS_SHIM`]), which runs
+//! `<program>.body` with Git for Windows' `sh`. A test may name the program
+//! without its extension: a `Command` finds the `.exe`. Both forms need
+//! `sh`: where none is found the program fails when run.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -44,8 +43,7 @@ pub const SHIM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/interpret.sh");
 /// In the body `$0` is `<program>.body`, so `dirname "$0"` is the program's
 /// directory. The parent directory must exist (`NotFound`).
 ///
-/// On Windows the program is `<path>.cmd` (the returned path; a PATH search
-/// by name finds it through PATHEXT) and the body `<path>.body`; in the body
+/// On Windows the program is `<path>.exe` (the returned path) and the body `<path>.body`; in the body
 /// `$0` is that body path with forward slashes.
 pub fn install_program(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathBuf> {
     if fs.os().flavor() == Flavor::Windows {
@@ -76,35 +74,19 @@ pub fn runs_scripts() -> bool {
     })
 }
 
-/// The batch file every Windows fixture program is: it runs the body that
-/// sits beside it, named like it with the extension `.body`, with `sh` (on
-/// the PATH, else Git for Windows' default install), passing every argument
-/// and returning the body's status.
-pub const WINDOWS_SHIM: &str = "@echo off\r\n\
-setlocal\r\n\
-set \"BODY=%~dpn0.body\"\r\n\
-set \"BODY=%BODY:\\=/%\"\r\n\
-where sh >nul 2>nul\r\n\
-if not errorlevel 1 (\r\n\
-sh \"%BODY%\" %*\r\n\
-exit /b %ERRORLEVEL%\r\n\
-)\r\n\
-for %%S in (\"%ProgramFiles%\\Git\\bin\\sh.exe\" \"C:\\Program Files\\Git\\bin\\sh.exe\") do (\r\n\
-if exist %%S (\r\n\
-%%S \"%BODY%\" %*\r\n\
-exit /b %ERRORLEVEL%\r\n\
-)\r\n\
-)\r\n\
-echo fixture program: no sh found 1>&2\r\n\
-exit /b 127\r\n";
+/// The executable every Windows fixture program is (`shim/main.rs`, compiled
+/// by the build script): it runs `<program>.body` with `sh`. An executable,
+/// not a batch file: a `Command` finds it by name (std tries `.exe` alone),
+/// and it takes an argument holding a line break, which cmd.exe cannot.
+const WINDOWS_SHIM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fixture-shim.bin"));
 
-/// The Windows form of [`install_program`]: `<path>.cmd` and `<path>.body`.
+/// The Windows form of [`install_program`]: `<path>.exe` and `<path>.body`.
 fn install_windows(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathBuf> {
     let mut name = path.as_os_str().to_owned();
-    name.push(".cmd");
+    name.push(".exe");
     let program = PathBuf::from(name);
     fs.write_atomic(&beside(path), body.as_bytes(), Perms::Exact(Mode::FILE))?;
-    fs.write_atomic(&program, WINDOWS_SHIM.as_bytes(), Perms::Exact(Mode::FILE))?;
+    fs.write_atomic(&program, WINDOWS_SHIM, Perms::Exact(Mode::FILE))?;
     fs.real_path(&program)
 }
 
