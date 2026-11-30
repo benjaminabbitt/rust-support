@@ -72,6 +72,33 @@ pub fn spawn_tree(command: Command) -> io::Result<Tree> {
     })
 }
 
+/// `program` as a path a spawn can use without searching: `execvp`'s own
+/// search, made in advance (unix; `program` unchanged on Windows, whose
+/// lookup is [`crate::Flavor::candidates`]').
+///
+/// Why: std spawns with `posix_spawn`, which does not copy the parent's
+/// page tables, but falls back to a real `fork` when a bare program name
+/// must be searched in a changed environment (`env_clear` or a `PATH`
+/// set): measured at 35 ms against 0.6 ms from a 1 GiB parent. A caller
+/// that gives the child its own environment passes the program through
+/// here, with the `PATH` it gives the child (`None`: it gives none) and the
+/// directory it runs in (`None`: this process's), and spawns the result.
+///
+/// The rules are `execvp`'s: a name with a `/` is used as given; the
+/// entries of `path` are tried in order, an empty one being the child's
+/// directory (result `./name`) and a relative one relative to it; the first
+/// that is a regular file `access(X_OK)` accepts wins, one that is not is
+/// passed over; `path` `None` is the system's default (`confstr(_CS_PATH)`).
+/// Nothing found, `program` is returned unchanged, so the spawn fails or
+/// behaves exactly as it would have.
+pub fn resolve_program(
+    program: &std::ffi::OsStr,
+    path: Option<&std::ffi::OsStr>,
+    cwd: Option<&std::path::Path>,
+) -> std::ffi::OsString {
+    host::resolve_program(program, path, cwd)
+}
+
 /// Ask `child`, ONE process, to stop, and say whether the ask was sent.
 ///
 /// - unix: SIGTERM to the child's pid alone, never its process group, so

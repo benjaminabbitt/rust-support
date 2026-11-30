@@ -8,3 +8,17 @@
 # crate tests itself; a dependent's tests killing a mutant would credit the
 # crate with coverage it does not have.
 test_workspace = false
+
+# Tests that fail only under the debugger, left out of judging in the baseline
+# and for every mutant (cherenkov's `--skip-test`, matched exactly by libtest
+# name). Each is named, never a crate:
+#  - test_a_stop_signal_waits_for_a_signal_and_resolves_at_one sends a real
+#    SIGINT to the test process, which the debugger intercepts, so the
+#    unmutated baseline crashes with SIGINT.
+#  - test_the_user_home_is_not_the_home_variable runs the test binary itself
+#    as a child to read its output; under the debugger the child prints
+#    nothing.
+skip_test = [
+    "tests::test_a_stop_signal_waits_for_a_signal_and_resolves_at_one",
+    "tests::test_the_user_home_is_not_the_home_variable",
+]

@@ -15,6 +15,7 @@ file-system = { workspace = true, optional = true }
 
 [dev-dependencies]
 file-system = { workspace = true, features = ["test-support"] }
+fixture-program.workspace = true
 mutants.workspace = true
 os = { workspace = true, features = ["test-support"] }
 

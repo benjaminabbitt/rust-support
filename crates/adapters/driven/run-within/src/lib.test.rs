@@ -691,3 +691,76 @@ fn a_specs_debug_names_its_variables_and_withholds_values_and_input() {
     let without = format!("{:?}", Spec::new("prog"));
     assert!(without.contains("stdin: None"), "{without}");
 }
+
+/// A program called `name` in a directory of its own, which only a `PATH`
+/// naming that directory finds.
+fn on_a_path_of_its_own(name: &str, body: &str) -> (Rooted, PathBuf) {
+    let fs = Rooted::temp().unwrap();
+    let dir = os::fixture("/tools");
+    fs.create_dir_all(&dir, Mode::DIR).unwrap();
+    fixture_program::install_program(&fs, &dir.join(name), body).unwrap();
+    let real = fs.real_path(&dir).unwrap();
+    (fs, real)
+}
+
+#[test]
+fn a_bare_name_is_found_on_the_specs_path_not_the_callers() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_fs, dir) = on_a_path_of_its_own("demo-tool", "echo found");
+    let on_path = Spec::new("demo-tool").envs([("PATH", dir.as_os_str())]);
+    let out = run_within(&on_path, &Within::new(LONG)).unwrap();
+    assert_eq!(text(&out.stdout), "found\n");
+    let no_path = Spec::new("demo-tool");
+    let error = run_within(&no_path, &Within::new(LONG)).unwrap_err();
+    assert!(matches!(error, RunError::NotFound { .. }), "{error}");
+}
+
+#[test]
+fn a_bare_name_on_a_cleared_environment_still_runs_and_its_tree_is_still_killed() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_fs, dir) = on_a_path_of_its_own("demo-tree", "sleep 30 &\necho $!\nwait");
+    let path = format!("{}:/bin:/usr/bin", dir.display());
+    let spec = Spec::new("demo-tree").envs([("PATH", path)]);
+    let started = Instant::now();
+    let out = run_within(
+        &spec,
+        &Within::new(Duration::from_millis(500)).drain_grace(PROMPT),
+    )
+    .unwrap();
+    assert!(started.elapsed() < PROMPT, "{:?}", started.elapsed());
+    assert!(out.timed_out);
+    assert!(text(&out.stdout).trim().parse::<u32>().is_ok());
+    assert!(!out.drain_incomplete, "the descendant was killed with it");
+}
+
+#[test]
+fn a_relative_path_entry_is_searched_in_the_specs_working_directory() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_fs, dir) = on_a_path_of_its_own("demo-rel", "echo relative");
+    let parent = dir.parent().unwrap().to_path_buf();
+    let spec = Spec::new("demo-rel")
+        .envs([("PATH", "tools")])
+        .current_dir(parent);
+    let out = run_within(&spec, &Within::new(LONG)).unwrap();
+    assert_eq!(text(&out.stdout), "relative\n");
+}
+
+#[test]
+fn the_program_to_spawn_is_searched_on_the_specs_own_path_and_a_miss_stays_bare() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_fs, dir) = on_a_path_of_its_own("demo-pick", "true");
+    let found = Spec::new("demo-pick").envs([("PATH", dir.as_os_str())]);
+    assert_eq!(PathBuf::from(found.program_path()), dir.join("demo-pick"));
+    let missed = Spec::new("demo-pick").envs([("PATH", "/nowhere")]);
+    assert_eq!(missed.program_path(), OsString::from("demo-pick"));
+    let slashed = Spec::new("./demo-pick").envs([("PATH", dir.as_os_str())]);
+    assert_eq!(slashed.program_path(), OsString::from("./demo-pick"));
+}
