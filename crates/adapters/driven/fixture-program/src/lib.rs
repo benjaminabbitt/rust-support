@@ -59,6 +59,23 @@ pub fn install_program(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathB
     Ok(real)
 }
 
+/// Whether this host can run a fixture program: unix always, Windows when
+/// `sh` runs (Git for Windows' on the PATH). The one answer every test that
+/// installs a program asks before it does, so a host without `sh` skips
+/// instead of failing.
+pub fn runs_scripts() -> bool {
+    if os::host().flavor() == Flavor::Unix {
+        return true;
+    }
+    static SH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SH.get_or_init(|| {
+        std::process::Command::new("sh")
+            .args(["-c", "exit 0"])
+            .status()
+            .is_ok_and(|status| status.success())
+    })
+}
+
 /// The batch file every Windows fixture program is: it runs the body that
 /// sits beside it, named like it with the extension `.body`, with `sh` (on
 /// the PATH, else Git for Windows' default install), passing every argument

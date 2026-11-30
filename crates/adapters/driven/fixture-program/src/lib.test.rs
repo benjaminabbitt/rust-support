@@ -233,3 +233,12 @@ fn a_windows_program_is_a_cmd_with_its_body_beside_it_and_runs_the_body() {
     assert_eq!(out.status.code(), Some(3), "{out:?}");
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "2|a b\n");
 }
+
+#[test]
+fn a_unix_host_runs_scripts_and_a_host_that_runs_sh_does_too() {
+    let sh = Command::new("sh")
+        .args(["-c", "exit 0"])
+        .status()
+        .is_ok_and(|status| status.success());
+    assert_eq!(super::runs_scripts(), sh || runs_scripts());
+}
