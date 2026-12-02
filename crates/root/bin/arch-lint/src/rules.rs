@@ -40,6 +40,8 @@ struct RawRules {
 struct RoleRule {
     allow: Vec<String>,
     #[serde(default)]
+    dev_allow: Vec<String>,
+    #[serde(default)]
     rule: Option<String>,
 }
 
@@ -161,15 +163,32 @@ impl Rules {
     /// matches `to_role`, or an `@class` one of whose name patterns matches
     /// `to_name`.
     pub fn allows(&self, from_role: &str, to_name: &str, to_role: &str) -> bool {
-        self.allowed_roles(from_role)
-            .iter()
-            .any(|entry| match entry.strip_prefix('@') {
-                Some(class) => self
-                    .classes
-                    .get(class)
-                    .is_some_and(|patterns| patterns.iter().any(|p| glob(p, to_name))),
-                None => glob(entry, to_role),
-            })
+        self.matches_any(self.allowed_roles(from_role), to_name, to_role)
+    }
+
+    /// Whether a DEV-dependency of a package of role `from_role` may be the
+    /// package `to_name` of role `to_role`: [`Rules::allows`], or one of the
+    /// role's `dev_allow` entries (spelled like `allow`'s) matches. Test code
+    /// shared across crates is allowed here and nowhere else.
+    pub fn allows_dev(&self, from_role: &str, to_name: &str, to_role: &str) -> bool {
+        self.allows(from_role, to_name, to_role)
+            || self.matches_any(
+                self.roles
+                    .get(from_role)
+                    .map_or(&[], |r| r.dev_allow.as_slice()),
+                to_name,
+                to_role,
+            )
+    }
+
+    fn matches_any(&self, entries: &[String], to_name: &str, to_role: &str) -> bool {
+        entries.iter().any(|entry| match entry.strip_prefix('@') {
+            Some(class) => self
+                .classes
+                .get(class)
+                .is_some_and(|patterns| patterns.iter().any(|p| glob(p, to_name))),
+            None => glob(entry, to_role),
+        })
     }
 }
 

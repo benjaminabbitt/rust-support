@@ -15,6 +15,10 @@ layout = "crates"
 # The roles whose dev-dependency edges are examined, more leniently: the same
 # table, but a finding is a warning (it fails only under --deny-warnings).
 dev_checked = ["adapters/driven", "adapters/driving"]
+# A role may also list `dev_allow = [...]` (spelled like `allow`): what it may
+# depend on as a DEV-dependency only, such as shared test-support crates. A
+# crate's dev-dependency on itself (enabling its own features in its tests) is
+# never an edge.
 
 [classes]
 # The driving adapters' shared presentation crates: domain-free, and what the

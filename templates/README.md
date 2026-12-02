@@ -48,7 +48,9 @@ between workspace members to a table. A crate's directory,
 a repository supplies its own. A crate off the layout, a role with no rule and
 an exception that matches no finding each fail too. Dev-dependency edges are
 checked for the roles named in `dev_checked` only, and a finding there is a
-warning (a line after the `ok`; `--deny-warnings` fails on it). Exceptions are
+warning (a line after the `ok`; `--deny-warnings` fails on it). A role's
+`dev_allow` lists what it may depend on as a dev-dependency only (shared test
+support); a crate's dev-dependency on itself is not an edge. Exceptions are
 `[[exception]]` entries with a mandatory reason. Self-tested by the crate's
 tests over fixture workspaces (`crates/root/bin/arch-lint/fixtures`: a clean
 one, one with a warning, one with a finding of every kind) and
