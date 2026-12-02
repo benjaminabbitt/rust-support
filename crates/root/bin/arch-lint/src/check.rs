@@ -6,7 +6,9 @@ use crate::graph::{role_of, Graph, Kind, Package};
 use crate::report::{Finding, Level, Problem, Report};
 use crate::rules::Rules;
 
-/// Every edge between workspace members that `rules` does not allow, a
+/// Every edge between workspace members that `rules` does not allow (a
+/// crate's dev-dependency on itself, the idiom that enables its own features
+/// in its tests, is not an edge), a
 /// package off the layout or without a rule, and every exception that
 /// excuses nothing. Edges to a crate outside the workspace are not edges.
 /// An edge from or to a package that is off the layout or has no rule is
@@ -35,6 +37,9 @@ pub fn check(graph: &Graph, rules: &Rules) -> Report {
             let Some(target) = by_name.get(to.as_str()) else {
                 continue;
             };
+            if to == &package.name && *kind == Kind::Dev {
+                continue;
+            }
             edges += 1;
             let (Some(from_role), Some(to_role)) = (&from_role, role_of_package(target)) else {
                 continue;
@@ -42,7 +47,11 @@ pub fn check(graph: &Graph, rules: &Rules) -> Report {
             if *kind == Kind::Dev && !rules.checks_dev(from_role) {
                 continue;
             }
-            if rules.allows(from_role, to, &to_role) {
+            let allowed = match kind {
+                Kind::Dev => rules.allows_dev(from_role, to, &to_role),
+                Kind::Normal | Kind::Build => rules.allows(from_role, to, &to_role),
+            };
+            if allowed {
                 continue;
             }
             if let Some(i) = excepted(rules, &package.name, to, *kind) {

@@ -175,6 +175,79 @@ fn a_dev_edge_of_a_checked_role_is_a_warning() {
     assert_eq!(report.warnings(), 1);
 }
 
+/// TABLE, where a driven adapter may also dev-depend on shared test code.
+fn table_with_test_support() -> String {
+    format!("{TABLE}\n[roles.\"adapters/test-support\"]\nallow = [\"core/ports\"]\n").replace(
+        "[roles.\"adapters/driven\"]\nallow = [\"core/ports\", \"core/wire\"]",
+        "[roles.\"adapters/driven\"]\nallow = [\"core/ports\", \"core/wire\"]\n\
+         dev_allow = [\"adapters/test-support\"]",
+    )
+}
+
+fn with_test_support() -> Vec<Package> {
+    let mut packages = base();
+    packages.push(pkg(
+        "tsupport",
+        "crates/adapters/test-support/tsupport",
+        &[("ports", Kind::Normal)],
+    ));
+    packages
+}
+
+#[test]
+fn a_crates_dev_edge_to_itself_is_not_an_edge() {
+    let before = run(TABLE, base());
+    let report = run(TABLE, with(base(), "cli", "cli", Kind::Dev));
+    assert_eq!(lines(&report), Vec::<String>::new());
+    assert_eq!(report.edges, before.edges);
+}
+
+#[test]
+fn a_dev_edge_to_a_role_the_dev_allow_lists_is_not_a_finding() {
+    let report = run(
+        &table_with_test_support(),
+        with(with_test_support(), "store", "tsupport", Kind::Dev),
+    );
+    assert_eq!(lines(&report), Vec::<String>::new());
+}
+
+#[test]
+fn a_normal_edge_to_a_role_only_the_dev_allow_lists_is_a_violation() {
+    let report = run(
+        &table_with_test_support(),
+        with(with_test_support(), "store", "tsupport", Kind::Normal),
+    );
+    assert_eq!(report.violations(), 1);
+    assert!(
+        lines(&report)[0].contains("store (adapters/driven) -> tsupport (adapters/test-support)")
+    );
+}
+
+#[test]
+fn a_dev_edge_to_a_role_the_dev_allow_does_not_list_is_still_a_warning() {
+    let report = run(
+        &table_with_test_support(),
+        with(with_test_support(), "store", "cli", Kind::Dev),
+    );
+    assert_eq!(report.warnings(), 1);
+    assert_eq!(report.violations(), 0);
+}
+
+#[test]
+fn an_exception_for_a_dev_edge_the_dev_allow_permits_is_stale() {
+    let table = format!(
+        "{}\n[[exception]]\nfrom = \"store\"\nto = \"tsupport\"\nkind = \"dev\"\nreason = \"r\"\n",
+        table_with_test_support()
+    );
+    let report = run(
+        &table,
+        with(with_test_support(), "store", "tsupport", Kind::Dev),
+    );
+    assert_eq!(report.violations(), 1);
+    assert!(lines(&report)[0].contains("exception store -> tsupport"));
+    assert!(lines(&report)[0].contains("matches no finding"));
+}
+
 #[test]
 fn a_dev_edge_of_an_unchecked_role_is_not_examined() {
     let report = run(TABLE, with(base(), "domain", "store", Kind::Dev));
