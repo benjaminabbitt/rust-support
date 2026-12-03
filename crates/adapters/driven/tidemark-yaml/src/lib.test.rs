@@ -514,34 +514,42 @@ impl From<Settings> for SettingsV2 {
     }
 }
 
-fn registry() -> tidemark::Registry<SettingsV2> {
-    tidemark::Registry::builder(1, 2)
-        .forward::<Settings, SettingsV2>(1)
+fn registry(base: tidemark::Version) -> tidemark::Registry<SettingsV2> {
+    tidemark::Registry::builder(base, base + 1)
+        .forward::<Settings, SettingsV2>(base)
         .build()
         .unwrap()
 }
 
 fn migrated(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(1, at, text)
+}
+
+/// `text` with no stamp (or the stamp 0), which is version 0, migrated to 1.
+fn migrated_unstamped(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(tidemark::UNSTAMPED, at, text)
+}
+
+fn migrated_from(base: tidemark::Version, at: impl SchemaVersion + 'static, text: &str) -> String {
     let fs = temp_fs();
     put(&fs, "/f.yaml", text);
     let layout = Layout::new(Yaml::default())
         .version_at(at)
-        .unstamped(tidemark::Unstamped::As(1))
-        .at::<Settings>(1)
-        .at::<SettingsV2>(2)
+        .at::<Settings>(base)
+        .at::<SettingsV2>(base + 1)
         .step_edits(
-            1,
+            base,
             vec![Edit::Rename {
                 from: DocPath::key("engine"),
                 to: "runtime".into(),
             }],
         );
-    let loaded = load(&fs, FilePath::new("/f.yaml"), &layout, &registry()).unwrap();
-    write_back(&fs, &layout, &registry(), &loaded).unwrap();
+    let loaded = load(&fs, FilePath::new("/f.yaml"), &layout, &registry(base)).unwrap();
+    write_back(&fs, &layout, &registry(base), &loaded).unwrap();
     let written = read(&fs, "/f.yaml");
     assert_eq!(
         layout.detect(&fs, FilePath::new("/f.yaml"), &written),
-        Ok(2)
+        Ok(base + 1)
     );
     written
 }
@@ -558,8 +566,8 @@ fn the_compose_and_openapi_presets_are_an_extension_key() {
             .replace("x-tidemark: 1", "x-tidemark: 2")
     );
     assert_eq!(
-        migrated(ComposeExtension, COMPOSE),
-        format!("{}x-tidemark: 2\n", COMPOSE.replace("engine", "runtime"))
+        migrated_unstamped(ComposeExtension, COMPOSE),
+        format!("{}x-tidemark: 1\n", COMPOSE.replace("engine", "runtime"))
     );
     let api = "openapi: 3.1.0\nengine: x\ninfo:\n  title: Demo\n  version: 1.2.3\nx-tidemark: 1\n";
     let out = migrated(OpenApiExtension, api);
@@ -575,17 +583,17 @@ fn the_compose_and_openapi_presets_are_an_extension_key() {
 #[test]
 fn the_k8s_preset_is_an_annotation_written_as_a_string() {
     let object = "apiVersion: v1\nkind: ConfigMap\nengine: x\nmetadata:\n  name: demo\n  annotations:\n    owner: me\n";
-    let out = migrated(K8sAnnotation, object);
+    let out = migrated_unstamped(K8sAnnotation, object);
     assert_eq!(
         out,
         object
             .replace("engine", "runtime")
-            .replace("owner: me\n", "owner: me\n    tidemark.dev/schema: '2'\n")
+            .replace("owner: me\n", "owner: me\n    tidemark.dev/schema: '1'\n")
     );
     assert_eq!(
-        migrated(
+        migrated_unstamped(
             K8sAnnotation,
-            &out.replace("'2'", "'1'").replace("runtime", "engine")
+            &out.replace("'1'", "'0'").replace("runtime", "engine")
         ),
         out
     );
@@ -598,10 +606,10 @@ fn the_k8s_preset_is_an_annotation_written_as_a_string() {
 #[test]
 fn the_comment_preset_stamps_only_its_bytes() {
     let text = "%YAML 1.2\n---\n# settings\nengine: x # which\nurl: 'http://h/#frag'\n";
-    let written = migrated(YamlComment, text);
+    let written = migrated_unstamped(YamlComment, text);
     assert_eq!(
         written,
-        format!("# tidemark: 2\n{}", text.replace("engine", "runtime"))
+        format!("# tidemark: 1\n{}", text.replace("engine", "runtime"))
     );
     let next = CommentMarker::top(YamlSyntax::default()).next_to(p("url"));
     assert_eq!(

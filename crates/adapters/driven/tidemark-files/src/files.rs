@@ -10,7 +10,7 @@ use file_system::{Fs, Open, Perms};
 use os::Mode;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use tidemark::{MigrateError, Migrated, Obj, Registry, Unstamped, Version};
+use tidemark::{MigrateError, Migrated, Obj, Registry, Version, UNSTAMPED};
 
 use crate::edit::{self, Edit};
 use crate::format::edit_text;
@@ -41,7 +41,6 @@ fn project_as<F: Loader, V: DeserializeOwned + Serialize + Any>(
 pub struct Layout<F> {
     format: F,
     mapping: Box<dyn SchemaVersion>,
-    unstamped: Unstamped,
     loaders: BTreeMap<Version, (ReadAs<F>, ProjectAs<F>)>,
     step_edits: BTreeMap<Version, Vec<Edit>>,
 }
@@ -51,7 +50,6 @@ impl<F: std::fmt::Debug> std::fmt::Debug for Layout<F> {
         f.debug_struct("Layout")
             .field("format", &self.format)
             .field("version_at", &self.mapping.key())
-            .field("unstamped", &self.unstamped)
             .field("versions", &self.loaders.keys().collect::<Vec<_>>())
             .field("step_edits", &self.step_edits)
             .finish()
@@ -61,12 +59,11 @@ impl<F: std::fmt::Debug> std::fmt::Debug for Layout<F> {
 impl<F: Loader> Layout<F> {
     /// A layout in `format`, its version under the root key
     /// [`STAMP`](crate::STAMP) ([`mapping::Path::stamp`]), an unstamped file
-    /// refused, and no version yet.
+    /// read as [`UNSTAMPED`], and no version yet.
     pub fn new(format: F) -> Layout<F> {
         Layout {
             format,
             mapping: Box::new(mapping::Path::stamp()),
-            unstamped: Unstamped::Refuse,
             loaders: BTreeMap::new(),
             step_edits: BTreeMap::new(),
         }
@@ -83,13 +80,6 @@ impl<F: Loader> Layout<F> {
     #[must_use]
     pub fn version_at(mut self, mapping: impl SchemaVersion + 'static) -> Layout<F> {
         self.mapping = Box::new(mapping);
-        self
-    }
-
-    /// What a file with no version is; refused unless said.
-    #[must_use]
-    pub fn unstamped(mut self, unstamped: Unstamped) -> Layout<F> {
-        self.unstamped = unstamped;
         self
     }
 
@@ -112,17 +102,12 @@ impl<F: Loader> Layout<F> {
         self
     }
 
-    /// The version `doc` says it is, never assumed: none is
-    /// [`MigrateError::NoVersion`] unless the layout reads an unstamped file
-    /// as an older one.
+    /// The version `doc` says it is; [`UNSTAMPED`] when it holds none.
     fn version(&self, doc: &Source<'_>) -> Result<Version, FilesError> {
-        match (self.mapping.locate_schema_version(doc)?, self.unstamped) {
-            (Some(version), _) => Ok(version),
-            (None, Unstamped::As(version)) => Ok(version),
-            (None, Unstamped::Refuse) => Err(doc.migrate_error(MigrateError::NoVersion {
-                key: self.mapping.key(),
-            })),
-        }
+        Ok(self
+            .mapping
+            .locate_schema_version(doc)?
+            .unwrap_or(UNSTAMPED))
     }
 
     /// The version of the file at `path` holding `text`, the mapping's other
@@ -130,7 +115,7 @@ impl<F: Loader> Layout<F> {
     ///
     /// # Errors
     /// [`FilesError::Parse`], [`FilesError::Read`] for another file that
-    /// cannot be read, and the [`MigrateError`]s `NoVersion`, `BadVersion`
+    /// cannot be read, and the [`MigrateError`]s `BadVersion`
     /// and `RootNotAMapping` as [`FilesError::Migrate`] naming `path`.
     pub fn detect(&self, fs: &dyn Fs, path: &Path, text: &str) -> Result<Version, FilesError> {
         let tree = self.format.tree(text)?;

@@ -6,10 +6,11 @@
 //!
 //! Every on-disk artifact carries a monotonically increasing integer
 //! [`Version`], **detected** by its form (at the root of a document, under a
-//! root key; in a stamp beside a database row) and never assumed: a
-//! document with no readable version is a typed error, unless the form says,
-//! for a kind written before versions, that unstamped is an older version
-//! ([`Unstamped::As`]). The document is migrated **in memory first**: the
+//! root key; in a stamp beside a database row). A document with no version
+//! is version 0 ([`UNSTAMPED`]): there is no choice about it. Whether 0 is
+//! then readable is the registry's ordinary judgement, so a registry whose
+//! oldest version is above 0 refuses it as too old. A stamp that is present
+//! but is no version is still a typed error. The document is migrated **in memory first**: the
 //! form loads it as its own version's object, the registry carries it up to
 //! the current one, and it is used. Storing it back is a separate, explicit
 //! step, with a backup taken first, and only a form that has a writer can.
@@ -42,14 +43,5 @@ pub use registry::{Builder, Migrated, Obj, Registry, RoundTrip, Step};
 /// A document's version: an integer that only ever increases.
 pub type Version = u32;
 
-/// What a document with no version is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Unstamped {
-    /// Refused: [`MigrateError::NoVersion`]. The default; a version is
-    /// never assumed.
-    #[default]
-    Refuse,
-    /// Written before versions were: read as this version, so a registry
-    /// that has steps for that generation migrates it.
-    As(Version),
-}
+/// A document with no version is this one.
+pub const UNSTAMPED: Version = 0;

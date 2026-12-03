@@ -278,21 +278,20 @@ impl From<Settings> for SettingsV2 {
     }
 }
 
-fn registry() -> tidemark::Registry<SettingsV2> {
-    tidemark::Registry::builder(1, 2)
-        .forward::<Settings, SettingsV2>(1)
+fn registry(base: tidemark::Version) -> tidemark::Registry<SettingsV2> {
+    tidemark::Registry::builder(base, base + 1)
+        .forward::<Settings, SettingsV2>(base)
         .build()
         .unwrap()
 }
 
-fn settings_layout(at: impl SchemaVersion + 'static) -> Layout<Toml> {
+fn settings_layout(base: tidemark::Version, at: impl SchemaVersion + 'static) -> Layout<Toml> {
     Layout::new(Toml)
         .version_at(at)
-        .unstamped(tidemark::Unstamped::As(1))
-        .at::<Settings>(1)
-        .at::<SettingsV2>(2)
+        .at::<Settings>(base)
+        .at::<SettingsV2>(base + 1)
         .step_edits(
-            1,
+            base,
             vec![Edit::Rename {
                 from: DocPath::key("engine"),
                 to: "runtime".into(),
@@ -303,15 +302,24 @@ fn settings_layout(at: impl SchemaVersion + 'static) -> Layout<Toml> {
 /// `text` migrated from schema 1 to 2 under `at`: the rename and the stamp
 /// the only bytes changed.
 fn migrated(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(1, at, text)
+}
+
+/// `text` with no stamp (or the stamp 0), which is version 0, migrated to 1.
+fn migrated_unstamped(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(tidemark::UNSTAMPED, at, text)
+}
+
+fn migrated_from(base: tidemark::Version, at: impl SchemaVersion + 'static, text: &str) -> String {
     let fs = temp_fs();
     put(&fs, "/f.toml", text);
-    let layout = settings_layout(at);
-    let loaded = load(&fs, FilePath::new("/f.toml"), &layout, &registry()).unwrap();
-    write_back(&fs, &layout, &registry(), &loaded).unwrap();
+    let layout = settings_layout(base, at);
+    let loaded = load(&fs, FilePath::new("/f.toml"), &layout, &registry(base)).unwrap();
+    write_back(&fs, &layout, &registry(base), &loaded).unwrap();
     let written = read(&fs, "/f.toml");
     assert_eq!(
         layout.detect(&fs, FilePath::new("/f.toml"), &written),
-        Ok(2)
+        Ok(base + 1)
     );
     written
 }
@@ -327,12 +335,12 @@ fn the_cargo_package_preset_stamps_its_metadata_table() {
             .replace("schema = 1", "schema = 2")
     );
     // toml_edit puts the new table after its parent's last subtable.
-    let fresh = migrated(CargoPackage, &text);
+    let fresh = migrated_unstamped(CargoPackage, &text);
     assert_eq!(
         fresh,
         text.replace("engine", "runtime").replace(
             "all-features = true\n",
-            "all-features = true\n\n[package.metadata.tidemark]\nschema = 2\n"
+            "all-features = true\n\n[package.metadata.tidemark]\nschema = 1\n"
         )
     );
     assert!(fresh.contains("version = \"0.4.1\" # bumped by the release tool"));
@@ -365,32 +373,32 @@ select = ["E", "F"]
 
 #[test]
 fn the_pyproject_preset_is_a_tool_table_of_ours() {
-    let written = migrated(Pyproject, PYPROJECT);
+    let written = migrated_unstamped(Pyproject, PYPROJECT);
     assert_eq!(
         written,
         format!(
-            "{}\n[tool.tidemark]\nschema = 2\n",
+            "{}\n[tool.tidemark]\nschema = 1\n",
             PYPROJECT.replace("engine", "runtime")
         )
     );
     let again = written
         .replace("runtime", "engine")
-        .replace("schema = 2", "schema = 1");
-    assert_eq!(migrated(Pyproject, &again), written);
+        .replace("schema = 1", "schema = 0");
+    assert_eq!(migrated_unstamped(Pyproject, &again), written);
 }
 
 #[test]
 fn the_comment_preset_stamps_only_its_bytes() {
     let text = "# settings\nengine = \"x\" # which\nurl = \"http://h/#frag\"\n";
-    let written = migrated(TomlComment, text);
+    let written = migrated_unstamped(TomlComment, text);
     assert_eq!(
         written,
-        format!("# tidemark: 2\n{}", text.replace("engine", "runtime"))
+        format!("# tidemark: 1\n{}", text.replace("engine", "runtime"))
     );
     assert_eq!(
-        migrated(
+        migrated_unstamped(
             TomlComment,
-            &written.replace("2\n", "1\n").replace("runtime", "engine")
+            &written.replace("1\n", "0\n").replace("runtime", "engine")
         ),
         written
     );

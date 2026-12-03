@@ -2,7 +2,6 @@
 # crate's name, which the build prefixes (coded_diagnostic::build); the
 # variables are its args.
 
-no-version = the document has no version under the root key { $key }
 bad-version = the version under the root key { $key } is not a non-negative integer: { $found }
 root-not-a-mapping = the document's root is not a mapping, so it has no root key to read a version from
 too-new = the document is version { $found }, newer than the { $current } this build reads

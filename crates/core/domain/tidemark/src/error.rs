@@ -10,9 +10,6 @@ use crate::Version;
 /// Why a document does not migrate.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum MigrateError {
-    /// The root mapping has no version under `key`, and the registry does
-    /// not read an unstamped document as an older version.
-    NoVersion { key: String },
     /// The value under `key` is not a non-negative integer; `found` says
     /// what it is (`-1`, `list`, `abc`).
     BadVersion { key: String, found: String },
@@ -79,7 +76,6 @@ impl std::error::Error for MigrateError {}
 impl Diagnostic for MigrateError {
     fn code(&self) -> &str {
         match self {
-            Self::NoVersion { .. } => code!("no-version"),
             Self::BadVersion { .. } => code!("bad-version"),
             Self::RootNotAMapping => code!("root-not-a-mapping"),
             Self::TooNew { .. } => code!("too-new"),
@@ -97,7 +93,6 @@ impl Diagnostic for MigrateError {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            Self::NoVersion { key } => vec![("key", key.as_str().into())],
             Self::BadVersion { key, found } => {
                 vec![
                     ("key", key.as_str().into()),
@@ -256,9 +251,6 @@ pub const DOCS: (&str, coded_diagnostic::Docs) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let inner = MigrateError::RootNotAMapping;
     vec![
-        Box::new(MigrateError::NoVersion {
-            key: "schema_version".into(),
-        }),
         Box::new(MigrateError::BadVersion {
             key: "schema_version".into(),
             found: "-1".into(),

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use file_system::{Fs, Perms};
 use serde::{Deserialize, Serialize};
-use tidemark::{MigrateError, Registry, Unstamped};
+use tidemark::{MigrateError, Registry, UNSTAMPED};
 
 use super::{backup_path, load, write_back, Layout, Written};
 use crate::form_check::{
@@ -109,18 +109,38 @@ fn a_stamp_no_type_carries_is_written_where_the_mapping_says() {
     let at = DocPath::parse("meta.tidemark.schema").unwrap();
     let layout = Layout::new(Json)
         .version_at(AtPath::new(at))
-        .unstamped(Unstamped::As(1))
-        .at::<Plain>(1)
-        .at::<PlainV2>(2);
-    let loaded = load(&fs, Path::new("/p.json"), &layout, &plain_registry()).unwrap();
-    write_back(&fs, &layout, &plain_registry(), &loaded).unwrap();
+        .at::<Plain>(0)
+        .at::<PlainV2>(1);
+    let loaded = load(
+        &fs,
+        Path::new("/p.json"),
+        &layout,
+        &plain_registry_from_zero(),
+    )
+    .unwrap();
+    write_back(&fs, &layout, &plain_registry_from_zero(), &loaded).unwrap();
     let tree = Json.tree(&read(&fs, "/p.json")).unwrap();
     let expected: Value =
-        serde_json::from_str("{\"meta\": {\"keep\": 1, \"tidemark\": {\"schema\": 2}}, \"b\": 2}")
+        serde_json::from_str("{\"meta\": {\"keep\": 1, \"tidemark\": {\"schema\": 1}}, \"b\": 2}")
             .unwrap();
     assert!(tree.same(&expected), "{tree:?}");
-    let again = load(&fs, Path::new("/p.json"), &layout, &plain_registry()).unwrap();
+    let again = load(
+        &fs,
+        Path::new("/p.json"),
+        &layout,
+        &plain_registry_from_zero(),
+    )
+    .unwrap();
     assert!(!again.migrated.changed());
+}
+
+/// The same two shapes one version earlier: `Plain` is version 0, the
+/// version a file with no stamp is.
+fn plain_registry_from_zero() -> Registry<PlainV2> {
+    Registry::builder(0, 1)
+        .forward::<Plain, PlainV2>(0)
+        .build()
+        .unwrap()
 }
 
 #[test]
@@ -167,33 +187,44 @@ fn a_sidecar_written_or_changed_since_the_read_is_refused() {
     put(&fs, "/p.json", "{\"a\": 2}");
     let layout = Layout::new(Json)
         .version_at(Sidecar::new("p.version"))
-        .unstamped(Unstamped::As(1))
-        .at::<Plain>(1)
-        .at::<PlainV2>(2);
-    let loaded = load(&fs, Path::new("/p.json"), &layout, &plain_registry()).unwrap();
+        .at::<Plain>(0)
+        .at::<PlainV2>(1);
+    let loaded = load(
+        &fs,
+        Path::new("/p.json"),
+        &layout,
+        &plain_registry_from_zero(),
+    )
+    .unwrap();
     put(&fs, "/p.version", "1\n");
     assert_eq!(
-        write_back(&fs, &layout, &plain_registry(), &loaded),
+        write_back(&fs, &layout, &plain_registry_from_zero(), &loaded),
         Err(FilesError::ChangedSinceRead {
             path: "/p.version".into()
         })
     );
     fs.remove_file(Path::new("/p.version")).unwrap();
-    let written = write_back(&fs, &layout, &plain_registry(), &loaded).unwrap();
+    let written = write_back(&fs, &layout, &plain_registry_from_zero(), &loaded).unwrap();
     assert_eq!(
         written,
         Written::Replaced {
-            backup: PathBuf::from("/p.json.pre-1"),
+            backup: PathBuf::from("/p.json.pre-0"),
             others: Vec::new()
         }
     );
-    assert_eq!(read(&fs, "/p.version"), "2\n");
+    assert_eq!(read(&fs, "/p.version"), "1\n");
     put(&fs, "/p.json", "{\"a\": 3}");
-    put(&fs, "/p.version", "1\n");
-    let loaded = load(&fs, Path::new("/p.json"), &layout, &plain_registry()).unwrap();
     put(&fs, "/p.version", "0\n");
+    let loaded = load(
+        &fs,
+        Path::new("/p.json"),
+        &layout,
+        &plain_registry_from_zero(),
+    )
+    .unwrap();
+    put(&fs, "/p.version", "1\n");
     assert_eq!(
-        write_back(&fs, &layout, &plain_registry(), &loaded),
+        write_back(&fs, &layout, &plain_registry_from_zero(), &loaded),
         Err(FilesError::ChangedSinceRead {
             path: "/p.version".into()
         })
@@ -381,11 +412,12 @@ fn load_says_why_a_file_does_not_load() {
         why_it_does_not_load(b"{"),
         FilesError::Parse { .. }
     ));
-    // The version is detected and never assumed.
+    // No stamp is version 0, which this registry (oldest 1) does not read.
     assert_eq!(
         cause(why_it_does_not_load(b"{}")),
-        MigrateError::NoVersion {
-            key: "tidemark".into()
+        MigrateError::TooOld {
+            found: UNSTAMPED,
+            oldest: 1
         }
     );
     assert_eq!(
@@ -463,43 +495,45 @@ fn the_layout_names_its_own_root_key() {
 }
 
 #[test]
-fn an_unstamped_file_migrates_when_its_type_defaults_the_stamp() {
+fn an_unstamped_file_is_version_0_and_migrates_forward() {
     #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
     struct Legacy {
         a: i64,
     }
-    impl From<Legacy> for ConfigV2 {
-        fn from(old: Legacy) -> ConfigV2 {
-            ConfigV2 {
-                tidemark: 2,
-                b: old.a,
+    impl From<Legacy> for ConfigV1 {
+        fn from(old: Legacy) -> ConfigV1 {
+            ConfigV1 {
+                tidemark: 1,
+                a: old.a,
                 server: Server { port: 1 },
             }
         }
     }
-    let registry = Registry::<ConfigV3>::builder(1, 3)
-        .forward::<Legacy, ConfigV2>(1)
+    let registry = Registry::<ConfigV3>::builder(UNSTAMPED, 3)
+        .forward::<Legacy, ConfigV1>(0)
+        .forward::<ConfigV1, ConfigV2>(1)
         .forward::<ConfigV2, ConfigV3>(2)
         .build()
         .unwrap();
     let layout = Layout::new(Json)
-        .at::<Legacy>(1)
+        .at::<Legacy>(0)
+        .at::<ConfigV1>(1)
         .at::<ConfigV2>(2)
-        .at::<ConfigV3>(3)
-        .unstamped(Unstamped::As(1));
+        .at::<ConfigV3>(3);
     let fs = fs();
     assert_eq!(
         layout.detect(&fs, Path::new("/bare.json"), "{\"a\": 1}"),
-        Ok(1)
+        Ok(UNSTAMPED)
     );
     put(&fs, "/bare.json", "{\"a\": 1}");
     let loaded = load(&fs, Path::new("/bare.json"), &layout, &registry).unwrap();
+    assert_eq!(loaded.migrated.from, UNSTAMPED);
     assert_eq!(loaded.object().c, 1);
     assert!(matches!(
         write_back(&fs, &layout, &registry, &loaded),
         Ok(Written::Replaced { .. })
     ));
-    assert_eq!(read(&fs, "/bare.json.pre-1"), "{\"a\": 1}");
+    assert_eq!(read(&fs, "/bare.json.pre-0"), "{\"a\": 1}");
 }
 
 #[test]

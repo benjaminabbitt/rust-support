@@ -1,6 +1,7 @@
 use std::path::Path as FilePath;
 
 use serde::{Deserialize, Serialize};
+use tidemark::UNSTAMPED;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
     an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
@@ -252,20 +253,24 @@ impl From<Pkg> for PkgV2 {
     }
 }
 
-fn pkg_registry() -> tidemark::Registry<PkgV2> {
-    tidemark::Registry::builder(1, 2)
-        .forward::<Pkg, PkgV2>(1)
+fn pkg_registry(base: tidemark::Version) -> tidemark::Registry<PkgV2> {
+    tidemark::Registry::builder(base, base + 1)
+        .forward::<Pkg, PkgV2>(base)
         .build()
         .unwrap()
 }
 
-fn pkg_layout(format: Json, at: impl SchemaVersion + 'static) -> Layout<Json> {
+fn pkg_layout(
+    base: tidemark::Version,
+    format: Json,
+    at: impl SchemaVersion + 'static,
+) -> Layout<Json> {
     Layout::new(format)
         .version_at(at)
-        .at::<Pkg>(1)
-        .at::<PkgV2>(2)
+        .at::<Pkg>(base)
+        .at::<PkgV2>(base + 1)
         .step_edits(
-            1,
+            base,
             vec![Edit::Rename {
                 from: DocPath::key("engine"),
                 to: "runtime".into(),
@@ -278,15 +283,15 @@ fn the_package_json_preset_carries_the_schema_version_beside_the_apps_own() {
     let fs = temp_fs();
     let text = "{\n  \"name\": \"demo\",\n  \"version\": \"1.2.3\",\n  \"engine\": \"node\",\n  \"tidemark\": {\"schema\": 1}\n}\n";
     put(&fs, "/package.json", text);
-    let layout = pkg_layout(Json::strict(), PackageJson);
+    let layout = pkg_layout(1, Json::strict(), PackageJson);
     let loaded = load(
         &fs,
         FilePath::new("/package.json"),
         &layout,
-        &pkg_registry(),
+        &pkg_registry(1),
     )
     .unwrap();
-    write_back(&fs, &layout, &pkg_registry(), &loaded).unwrap();
+    write_back(&fs, &layout, &pkg_registry(1), &loaded).unwrap();
     // The schema version is restamped and the step's rename made; the
     // application's version is untouched.
     assert_eq!(
@@ -301,15 +306,15 @@ fn the_package_json_preset_carries_the_schema_version_beside_the_apps_own() {
         "/package.json",
         "{\n  \"version\": \"1.2.3\",\n  \"engine\": \"node\"\n}\n",
     );
-    let layout = layout.unstamped(tidemark::Unstamped::As(1));
+    let layout = pkg_layout(UNSTAMPED, Json::strict(), PackageJson);
     let loaded = load(
         &fs,
         FilePath::new("/package.json"),
         &layout,
-        &pkg_registry(),
+        &pkg_registry(UNSTAMPED),
     )
     .unwrap();
-    write_back(&fs, &layout, &pkg_registry(), &loaded).unwrap();
+    write_back(&fs, &layout, &pkg_registry(UNSTAMPED), &loaded).unwrap();
     let written = read(&fs, "/package.json");
     assert!(
         written.starts_with(
@@ -319,7 +324,7 @@ fn the_package_json_preset_carries_the_schema_version_beside_the_apps_own() {
     );
     assert_eq!(
         layout.detect(&fs, FilePath::new("/package.json"), &written),
-        Ok(2)
+        Ok(1)
     );
     assert_eq!(PackageJson.key(), "tidemark.schema");
 }
@@ -329,16 +334,22 @@ fn the_jsonc_comment_stamps_only_its_bytes() {
     let fs = temp_fs();
     let text = "{\n  // settings\n  \"version\": \"1.2.3\",\n  \"engine\": \"node\",\n}\n";
     put(&fs, "/s.jsonc", text);
-    let layout = pkg_layout(Json::jsonc(), JsoncComment).unstamped(tidemark::Unstamped::As(1));
-    let loaded = load(&fs, FilePath::new("/s.jsonc"), &layout, &pkg_registry()).unwrap();
-    write_back(&fs, &layout, &pkg_registry(), &loaded).unwrap();
+    let layout = pkg_layout(UNSTAMPED, Json::jsonc(), JsoncComment);
+    let loaded = load(
+        &fs,
+        FilePath::new("/s.jsonc"),
+        &layout,
+        &pkg_registry(UNSTAMPED),
+    )
+    .unwrap();
+    write_back(&fs, &layout, &pkg_registry(UNSTAMPED), &loaded).unwrap();
     let written = read(&fs, "/s.jsonc");
     assert_eq!(
         written,
-        format!("// tidemark: 2\n{}", text.replace("engine", "runtime"))
+        format!("// tidemark: 1\n{}", text.replace("engine", "runtime"))
     );
     let restamped = JsoncComment.restamp_text(&written, 3).unwrap();
-    assert_eq!(restamped, written.replace("tidemark: 2", "tidemark: 3"));
+    assert_eq!(restamped, written.replace("tidemark: 1", "tidemark: 3"));
     let next = super::CommentMarker::top(super::JsoncSyntax).next_to(DocPath::key("version"));
     let beside = next.restamp_text(text, 4).unwrap();
     assert_eq!(
@@ -347,7 +358,7 @@ fn the_jsonc_comment_stamps_only_its_bytes() {
     );
     assert_eq!(
         layout.detect(&fs, FilePath::new("/s.jsonc"), "/* x */ {}"),
-        Ok(1)
+        Ok(UNSTAMPED)
     );
     assert_eq!(
         super::JsoncSyntax.key_offset("[1, {\"a\": 2}]", &p("[1].a")),
@@ -364,12 +375,21 @@ fn strict_json_with_no_room_keeps_its_schema_version_in_a_sidecar() {
     let fs = temp_fs();
     let text = "{\"version\": \"1.2.3\", \"engine\": \"node\"}";
     put(&fs, "/strict.json", text);
-    let layout = pkg_layout(Json::strict(), Sidecar::new("strict.json.schema"))
-        .unstamped(tidemark::Unstamped::As(1));
-    let loaded = load(&fs, FilePath::new("/strict.json"), &layout, &pkg_registry()).unwrap();
-    write_back(&fs, &layout, &pkg_registry(), &loaded).unwrap();
+    let layout = pkg_layout(
+        UNSTAMPED,
+        Json::strict(),
+        Sidecar::new("strict.json.schema"),
+    );
+    let loaded = load(
+        &fs,
+        FilePath::new("/strict.json"),
+        &layout,
+        &pkg_registry(UNSTAMPED),
+    )
+    .unwrap();
+    write_back(&fs, &layout, &pkg_registry(UNSTAMPED), &loaded).unwrap();
     assert_eq!(read(&fs, "/strict.json"), text.replace("engine", "runtime"));
-    assert_eq!(read(&fs, "/strict.json.schema"), "2\n");
+    assert_eq!(read(&fs, "/strict.json.schema"), "1\n");
 }
 
 /// A program's own edit of an application's version: a plain path edit,
