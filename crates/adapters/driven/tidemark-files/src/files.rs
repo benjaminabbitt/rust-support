@@ -193,7 +193,7 @@ where
     }
     let mut backup = None;
     let mut backups = Vec::new();
-    if opened.changed() {
+    if opened.migrated() {
         let from = opened.from();
         let made = backup_path(path, from);
         make_backup(fs, &made, opened.original().as_bytes())?;

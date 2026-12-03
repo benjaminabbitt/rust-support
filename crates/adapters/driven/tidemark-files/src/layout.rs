@@ -87,8 +87,8 @@ impl<C> Opened<C> {
         &self.applied
     }
 
-    /// Whether any step ran: whether what was read is out of date.
-    pub fn changed(&self) -> bool {
+    /// Whether a migration step ran (not whether the value differs).
+    pub fn migrated(&self) -> bool {
         !self.applied.is_empty()
     }
 
@@ -333,7 +333,7 @@ impl<F: PreservesLayout> Layout<F> {
             &without(old, &stamps),
             &without(new.clone(), &stamps),
         ));
-        if opened.changed() {
+        if opened.migrated() {
             edits.extend(self.mapping.restamp_edits(source, opened.to)?);
         }
         Ok((edits, new))
@@ -359,7 +359,7 @@ impl<F: PreservesLayout> Layout<F> {
         let format = self.format.name().to_string();
         let (edits, new) = self.edits_for(opened)?;
         let edited = edit_source(&self.format, source, &new, edits)?;
-        let (text, others) = if opened.changed() {
+        let (text, others) = if opened.migrated() {
             (
                 self.mapping.restamp_text(edited.text(), current)?,
                 self.mapping.restamp_files(source, current)?,

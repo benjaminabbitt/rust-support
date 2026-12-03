@@ -45,7 +45,7 @@ fn test_a_value_is_loaded_as_its_versions_type_and_carried_to_the_current_one() 
 fn test_a_value_at_the_current_version_is_not_stepped() {
     let read = versions().read(2, &json!({"n": 4, "doubled": 1})).unwrap();
     assert_eq!(read.object, Two { n: 4, doubled: 1 });
-    assert!(!read.changed());
+    assert!(!read.migrated());
 }
 
 #[test]

@@ -73,7 +73,7 @@ fn a_stamped_stream_is_read_at_its_version_and_migrated() {
     assert_eq!(opened.from(), 1);
     assert_eq!(opened.to(), 3);
     assert_eq!(opened.applied(), [1, 2]);
-    assert!(opened.changed());
+    assert!(opened.migrated());
     assert_eq!(opened.path(), None);
     assert_eq!(opened.original(), OLD);
     assert_eq!(
@@ -187,7 +187,7 @@ fn a_version_kept_in_another_file_needs_the_file_a_stream_has_not() {
 fn an_edit_at_the_current_version_is_written() {
     let layout = layout(Json);
     let mut opened = layout.read(&mut CURRENT.as_bytes(), &registry()).unwrap();
-    assert!(!opened.changed());
+    assert!(!opened.migrated());
     opened.object.c = 9;
     let mut out = Vec::new();
     assert_eq!(
@@ -234,7 +234,7 @@ fn an_older_document_with_an_edit_is_migrated_edited_and_restamped() {
     );
     // And it reads back at the current version, through no step.
     let again = layout.read(&mut out.as_slice(), &registry()).unwrap();
-    assert!(!again.changed());
+    assert!(!again.migrated());
     assert_eq!(again.object, opened.object);
 }
 
@@ -288,7 +288,7 @@ fn a_file_edited_as_it_is_reads_and_writes_without_a_stamp() {
     let (layout, registry) = Layout::unversioned::<Package>(Json);
     let mut opened = layout.read(&mut text.as_bytes(), &registry).unwrap();
     assert_eq!(opened.from(), UNSTAMPED);
-    assert!(!opened.changed());
+    assert!(!opened.migrated());
     opened.object.version = "1.0.1".into();
     let mut out = Vec::new();
     assert_eq!(layout.write(&opened, &mut out, &registry), Ok(Changed::Yes));

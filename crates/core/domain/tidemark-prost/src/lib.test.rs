@@ -236,7 +236,7 @@ fn a_current_page_is_loaded_as_it_is() {
         sequence: 5,
     };
     let m = load(&registry(), &decoders(), &page.encode_to_vec(), 1).unwrap();
-    assert!(!m.changed());
+    assert!(!m.migrated());
     assert_eq!(m.object, page);
 }
 

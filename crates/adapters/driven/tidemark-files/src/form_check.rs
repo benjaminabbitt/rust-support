@@ -271,7 +271,7 @@ pub fn writes_back_with_a_backup_first<F: PreservesLayout>(
     assert_eq!(fs.read_to_string(&backup).unwrap(), text);
     assert_eq!(read(&fs, file), expected);
     let again = load(&fs, path, &layout, &registry()).unwrap();
-    assert!(!again.changed());
+    assert!(!again.migrated());
     assert_eq!(again.object, loaded.object);
 }
 

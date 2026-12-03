@@ -145,7 +145,7 @@ fn a_stamp_no_type_carries_is_written_where_the_mapping_says() {
         &plain_registry_from_zero(),
     )
     .unwrap();
-    assert!(!again.changed());
+    assert!(!again.migrated());
 }
 
 /// The same two shapes one version earlier: `Plain` is version 0, the
