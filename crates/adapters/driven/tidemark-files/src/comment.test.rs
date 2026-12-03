@@ -1,6 +1,3 @@
-use std::collections::BTreeMap;
-use std::path::Path;
-
 use tidemark::Version;
 
 use super::Marker;
@@ -9,13 +6,7 @@ use crate::mapping::{SchemaVersion, Scheme, Source};
 use crate::{DocPath, FilesError, Found, Value};
 
 fn identify(m: &Marker<Json>, text: &str) -> Result<Option<Version>, FilesError> {
-    let files = BTreeMap::new();
-    m.locate_schema_version(&Source {
-        path: Path::new("/doc"),
-        text,
-        tree: &Value::Null,
-        files: &files,
-    })
+    m.locate_schema_version(&Source::new(text.to_string(), Value::Null))
 }
 
 #[test]

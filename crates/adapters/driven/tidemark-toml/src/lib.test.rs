@@ -5,12 +5,9 @@ use tidemark_files::comment::CommentSyntax;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
     an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
-    writes_back_with_a_backup_first,
+    writes_back_with_a_backup_first, TextLoader, TextWriter,
 };
-use tidemark_files::{
-    load, open, save, write_back, DocPath, Edit, FilesError, Layout, Loader, Saved, SchemaVersion,
-    Value, Writer,
-};
+use tidemark_files::{load, save, DocPath, Edit, FilesError, Layout, Saved, SchemaVersion, Value};
 
 use super::{
     CargoPackage, CargoWorkspace, CommentMarker, Pyproject, Toml, TomlComment, TomlSyntax,
@@ -64,7 +61,7 @@ fn p(text: &str) -> DocPath {
 fn line_ends_and_the_final_newline_are_kept() {
     let text = "# top\r\n[package]\r\nname = \"x\"\r\nversion = \"1.0.0\" # v\r\n[dependencies]\r\na = \"1\"";
     let renamed = Toml
-        .apply(
+        .apply_text(
             text,
             &[Edit::Rename {
                 from: p("dependencies.a"),
@@ -74,7 +71,7 @@ fn line_ends_and_the_final_newline_are_kept() {
         .unwrap();
     assert_eq!(renamed, text.replace("a = ", "b = "));
     let inserted = Toml
-        .apply(
+        .apply_text(
             text,
             &[Edit::Insert {
                 path: p("package.edition"),
@@ -87,7 +84,7 @@ fn line_ends_and_the_final_newline_are_kept() {
         "# top\r\n[package]\r\nname = \"x\"\r\nversion = \"1.0.0\" # v\r\nedition = \"2021\"\r\n[dependencies]\r\na = \"1\""
     );
     let spliced = Toml
-        .apply(
+        .apply_text(
             text,
             &[Edit::Set {
                 path: p("package.version"),
@@ -98,7 +95,7 @@ fn line_ends_and_the_final_newline_are_kept() {
     assert_eq!(spliced, text.replace("1.0.0", "2.0.0"));
     let ended = "a = 1\n";
     let out = Toml
-        .apply(
+        .apply_text(
             ended,
             &[Edit::Insert {
                 path: p("b"),
@@ -112,7 +109,7 @@ fn line_ends_and_the_final_newline_are_kept() {
 #[test]
 fn each_kind_of_edit_is_made_or_refused() {
     let text = "list = [1, 2, 3]\nwhen = 1979-05-27\n\n[t]\ninline = {a = 1}\n\n[[aot]]\nn = 1\n";
-    let apply = |edits: &[Edit]| Toml.apply(text, edits);
+    let apply = |edits: &[Edit]| Toml.apply_text(text, edits);
     let set = |path: &str, value: Value| Edit::Set {
         path: p(path),
         value,
@@ -182,7 +179,7 @@ fn each_kind_of_edit_is_made_or_refused() {
 #[test]
 fn what_toml_cannot_hold_or_the_file_lacks_is_refused() {
     let text = "list = [1, 2, 3]\nwhen = 1979-05-27\n\n[t]\ninline = {a = 1}\n\n[[aot]]\nn = 1\n";
-    let apply = |edits: &[Edit]| Toml.apply(text, edits);
+    let apply = |edits: &[Edit]| Toml.apply_text(text, edits);
     let set = |path: &str, value: Value| Edit::Set {
         path: p(path),
         value,
@@ -234,10 +231,13 @@ fn what_toml_cannot_hold_or_the_file_lacks_is_refused() {
         );
     }
     assert!(matches!(
-        Toml.apply("a = ", &[]),
+        Toml.apply_text("a = ", &[]),
         Err(FilesError::Parse { .. })
     ));
-    assert!(matches!(Toml.tree("a = "), Err(FilesError::Parse { .. })));
+    assert!(matches!(
+        Toml.tree_of_text("a = "),
+        Err(FilesError::Parse { .. })
+    ));
 }
 
 const CARGO: &str = r#"# The demo crate.
@@ -315,12 +315,16 @@ fn migrated_from(base: tidemark::Version, at: impl SchemaVersion + 'static, text
     put(&fs, "/f.toml", text);
     let layout = settings_layout(base, at);
     let loaded = load(&fs, FilePath::new("/f.toml"), &layout, &registry(base)).unwrap();
-    write_back(&fs, &layout, &registry(base), &loaded).unwrap();
+    save(
+        &fs,
+        loaded.path().unwrap(),
+        &layout,
+        &loaded,
+        &registry(base),
+    )
+    .unwrap();
     let written = read(&fs, "/f.toml");
-    assert_eq!(
-        layout.detect(&fs, FilePath::new("/f.toml"), &written),
-        Ok(base + 1)
-    );
+    assert_eq!(layout.detect(&mut written.as_bytes()), Ok(base + 1));
     written
 }
 
@@ -439,16 +443,26 @@ struct Version {
 fn an_unstamped_cargo_toml_is_a_plain_path_edit() {
     let fs = temp_fs();
     put(&fs, "/Cargo.toml", CARGO);
-    let mut opened = open::<_, Manifest>(&fs, &Toml, FilePath::new("/Cargo.toml")).unwrap();
+    let (layout, registry) = Layout::unversioned::<Manifest>(Toml);
+    let mut opened = load(&fs, FilePath::new("/Cargo.toml"), &layout, &registry).unwrap();
     opened.object.package.version = "0.5.0".into();
-    assert_eq!(save(&fs, &Toml, &opened), Ok(Saved::Replaced));
+    assert!(matches!(
+        save(
+            &fs,
+            FilePath::new("/Cargo.toml"),
+            &layout,
+            &opened,
+            &registry
+        ),
+        Ok(Saved::Replaced { backup: None, .. })
+    ));
     assert_eq!(read(&fs, "/Cargo.toml"), CARGO.replace("0.4.1", "0.5.0"));
 }
 
 #[test]
 fn values_tables_and_arrays_of_tables_are_written_as_toml_would() {
     let text = "list = [1, 2, 3]\n\n[t]\ninline = {a = 1}\n\n[[aot]]\nn = 1\n";
-    let apply = |edits: &[Edit]| Toml.apply(text, edits);
+    let apply = |edits: &[Edit]| Toml.apply_text(text, edits);
     let date = Value::Map(vec![(
         "$__toml_private_datetime".into(),
         Value::Str("2000-01-01".into()),

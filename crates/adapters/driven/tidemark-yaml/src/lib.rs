@@ -36,6 +36,7 @@
 //!   holds the schema version only, never an application's version.
 
 use std::any::Any;
+use std::io::{Read, Write};
 use std::ops::Range;
 use std::str::FromStr;
 
@@ -51,7 +52,8 @@ use yaml_edit::{
 use tidemark_files::comment::{CommentSyntax, Marker};
 use tidemark_files::mapping::{Path, Scheme};
 use tidemark_files::{
-    edit, from_value, Edit, FilesError, Loader, PreservesLayout, Value, Writer, STAMP,
+    edit, from_value, read_text, write_text, Edit, FilesError, Loader, PreservesLayout, Source,
+    Value, Writer, STAMP,
 };
 
 /// YAML: one document unless [`Yaml::stream`] says.
@@ -99,12 +101,8 @@ impl Yaml {
     }
 }
 
-impl Loader for Yaml {
-    fn name(&self) -> &'static str {
-        "yaml"
-    }
-
-    fn tree(&self, text: &str) -> Result<Value, FilesError> {
+impl Yaml {
+    fn tree_of(&self, text: &str) -> Result<Value, FilesError> {
         if self.stream {
             return serde_saphyr::from_multiple_with_options::<Value>(text, self.options())
                 .map(Value::Seq)
@@ -115,12 +113,28 @@ impl Loader for Yaml {
         }
         serde_saphyr::from_str_with_options(text, self.options()).map_err(parse_error)
     }
+}
 
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
+impl Loader for Yaml {
+    fn name(&self) -> &'static str {
+        "yaml"
+    }
+
+    fn read(&self, input: &mut dyn Read) -> Result<Source, FilesError> {
+        let text = read_text(input)?;
+        let tree = self.tree_of(&text)?;
+        Ok(Source::new(text, tree))
+    }
+
+    fn typed<T: DeserializeOwned + Any>(&self, source: &Source) -> Result<T, FilesError> {
         if self.stream {
-            return from_value("yaml", self.tree(text)?);
+            return from_value("yaml", source.tree().clone());
         }
-        let text = if blank(text) { "{}" } else { text };
+        let text = if blank(source.text()) {
+            "{}"
+        } else {
+            source.text()
+        };
         serde_saphyr::from_str_with_options(text, self.options()).map_err(parse_error)
     }
 }
@@ -420,8 +434,21 @@ fn remove(parent: &Holder, last: &Segment, edit: &Edit) -> Result<(), FilesError
 }
 
 impl Writer for Yaml {
-    fn apply(&self, original: &str, edits: &[Edit]) -> Result<String, FilesError> {
-        let mut tree = self.tree(original)?;
+    fn apply(
+        &self,
+        source: &Source,
+        edits: &[Edit],
+        output: &mut dyn Write,
+    ) -> Result<(), FilesError> {
+        write_text(output, &self.edited(source, edits)?)
+    }
+}
+
+impl Yaml {
+    /// `source`'s text with `edits` made.
+    fn edited(&self, source: &Source, edits: &[Edit]) -> Result<String, FilesError> {
+        let original = source.text();
+        let mut tree = source.tree().clone();
         if edits.is_empty() {
             return Ok(original.to_string());
         }

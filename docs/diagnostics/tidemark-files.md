@@ -58,6 +58,14 @@ an object does not serialize: { $ext_err_txt }
 
 Args: `ext_err_txt`.
 
+## tidemark-files-input
+
+```fluent
+the input could not be read: { $ext_err_txt }
+```
+
+Args: `ext_err_txt`.
+
 ## tidemark-files-key-not-scalar
 
 ```fluent
@@ -74,6 +82,14 @@ Args: `found`.
 
 Args: `cause`, `path`.
 
+## tidemark-files-needs-file
+
+```fluent
+the schema version is kept in { $key }, a file beside the document, and the document is a stream with no file
+```
+
+Args: `key`.
+
 ## tidemark-files-no-such-path
 
 ```fluent
@@ -89,6 +105,22 @@ the object written as { $format } would not read back as it is
 ```
 
 Args: `format`.
+
+## tidemark-files-not-utf8
+
+```fluent
+the input is not UTF-8 text: { $ext_err_txt }
+```
+
+Args: `ext_err_txt`.
+
+## tidemark-files-output
+
+```fluent
+the output could not be written: { $ext_err_txt }
+```
+
+Args: `ext_err_txt`.
 
 ## tidemark-files-parse
 

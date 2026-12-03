@@ -23,6 +23,16 @@ pub enum FilesError {
         found: Version,
         current: Version,
     },
+    /// The input stream could not be read; the stream's own words ride as
+    /// `ext_err_txt`.
+    Input { ext_err_txt: String },
+    /// The input stream is not UTF-8 text, which every form reads.
+    NotUtf8 { ext_err_txt: String },
+    /// The output stream could not be written.
+    Output { ext_err_txt: String },
+    /// The schema version is kept in `key`, a file beside the document, and
+    /// the document is a stream with no file.
+    NeedsFile { key: String },
     /// The file could not be read.
     Read { path: String, ext_err_txt: String },
     /// The file could not be replaced.
@@ -88,6 +98,10 @@ impl Diagnostic for FilesError {
             Self::Document { .. } => code!("document"),
             Self::NotRoundTrip { .. } => code!("not-round-trip"),
             Self::StampMismatch { .. } => code!("stamp-mismatch"),
+            Self::Input { .. } => code!("input"),
+            Self::NotUtf8 { .. } => code!("not-utf8"),
+            Self::Output { .. } => code!("output"),
+            Self::NeedsFile { .. } => code!("needs-file"),
             Self::Read { .. } => code!("read"),
             Self::Write { .. } => code!("write"),
             Self::BackupExists { .. } => code!("backup-exists"),
@@ -126,6 +140,11 @@ impl Diagnostic for FilesError {
                 ("found", (*found).into()),
                 ("current", (*current).into()),
             ],
+            Self::Input { ext_err_txt }
+            | Self::NotUtf8 { ext_err_txt }
+            | Self::Output { ext_err_txt }
+            | Self::Encode { ext_err_txt } => vec![("ext_err_txt", s(ext_err_txt))],
+            Self::NeedsFile { key } => vec![("key", s(key))],
             Self::Read { path, ext_err_txt }
             | Self::Write { path, ext_err_txt }
             | Self::Backup { path, ext_err_txt } => {
@@ -139,7 +158,6 @@ impl Diagnostic for FilesError {
             }
             Self::KeyNotScalar { found } => vec![("found", (*found).into())],
             Self::DuplicateKey { key } => vec![("key", s(key))],
-            Self::Encode { ext_err_txt } => vec![("ext_err_txt", s(ext_err_txt))],
             Self::NoSuchPath { edit, path } | Self::PathTaken { edit, path } => {
                 vec![("edit", s(edit)), ("path", s(path))]
             }
@@ -193,6 +211,18 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             format: s("toml"),
             found: 1,
             current: 2,
+        }),
+        Box::new(FilesError::Input {
+            ext_err_txt: s("connection reset by peer (os error 104)"),
+        }),
+        Box::new(FilesError::NotUtf8 {
+            ext_err_txt: s("invalid utf-8 sequence of 1 bytes from index 0"),
+        }),
+        Box::new(FilesError::Output {
+            ext_err_txt: s("broken pipe (os error 32)"),
+        }),
+        Box::new(FilesError::NeedsFile {
+            key: s("p.version"),
         }),
         Box::new(FilesError::Read {
             path: s("/a/b"),

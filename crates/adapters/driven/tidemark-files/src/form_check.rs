@@ -15,16 +15,80 @@
 //! the format has them and keys no type models at the top and nested, and
 //! gives the bytes each check must produce.
 
+use std::any::Any;
 use std::path::Path;
 
 use file_system::{Fs, Perms, Rooted};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tidemark::Registry;
 
 use crate::{
-    backup_path, load, open, save, write_back, DocPath, Edit, Layout, Loader, PreservesLayout,
-    Saved, Written,
+    backup_path, load, save, to_value, Changed, DocPath, Edit, FilesError, Layout, Loader,
+    PreservesLayout, Saved, Value, Writer,
 };
+
+/// A form's reads over text a test holds: the text as a stream
+/// ([`Loader::read`]), and what comes out of it.
+pub trait TextLoader: Loader {
+    /// `text` as a tree.
+    ///
+    /// # Errors
+    /// [`Loader::read`]'s.
+    fn tree_of_text(&self, text: &str) -> Result<Value, FilesError> {
+        Ok(self.read(&mut text.as_bytes())?.tree().clone())
+    }
+
+    /// `text` as a `T`.
+    ///
+    /// # Errors
+    /// [`Loader::read`]'s and [`Loader::typed`]'s.
+    fn typed_text<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
+        self.typed(&self.read(&mut text.as_bytes())?)
+    }
+}
+
+impl<F: Loader> TextLoader for F {}
+
+/// A form's writes over text a test holds.
+pub trait TextWriter: Writer {
+    /// `text` with `edits` made, as text.
+    ///
+    /// # Errors
+    /// [`Loader::read`]'s and [`Writer::apply`]'s.
+    fn apply_text(&self, text: &str, edits: &[Edit]) -> Result<String, FilesError> {
+        let source = self.read(&mut text.as_bytes())?;
+        let mut out = Vec::new();
+        self.apply(&source, edits, &mut out)?;
+        Ok(String::from_utf8(out).expect("a form writes the text of what it read"))
+    }
+
+    /// `object` as the text to replace `text`, which was read as a `T`:
+    /// the old object diffed against `object`, fitted to the text's tree,
+    /// applied, and the result checked to read as that tree: the write of
+    /// a layout with no version.
+    ///
+    /// # Errors
+    /// [`Loader::read`]'s, [`Loader::typed`]'s, [`to_value`]'s,
+    /// [`Writer::apply`]'s and [`FilesError::NotRoundTrip`].
+    fn write_back_text<T: Serialize + DeserializeOwned + Any>(
+        &self,
+        text: &str,
+        object: &T,
+    ) -> Result<String, FilesError>
+    where
+        Self: Sized,
+    {
+        let source = self.read(&mut text.as_bytes())?;
+        let old = to_value(&self.typed::<T>(&source)?)?;
+        let new = to_value(object)?;
+        let edits = crate::edit::diff(&old, &new);
+        let edited = crate::format::edit_source(self, &source, &new, edits)?;
+        Ok(edited.text().to_string())
+    }
+}
+
+impl<F: Writer> TextWriter for F {}
 
 /// The `server` of every version: its `port`.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -160,9 +224,9 @@ pub fn loads_and_migrates_in_memory<F: Loader>(format: F, text: &str, file: &str
     let fs = temp_fs();
     put(&fs, file, text);
     let loaded = load(&fs, Path::new(file), &layout(format), &registry()).unwrap();
-    assert_eq!(loaded.migrated.applied, [1, 2]);
+    assert_eq!(loaded.applied(), [1, 2]);
     assert_eq!(
-        loaded.object(),
+        &loaded.object,
         &ConfigV3 {
             tidemark: 3,
             c: 5,
@@ -170,7 +234,7 @@ pub fn loads_and_migrates_in_memory<F: Loader>(format: F, text: &str, file: &str
             tags: vec!["migrated".into()]
         }
     );
-    assert_eq!(loaded.path(), Path::new(file));
+    assert_eq!(loaded.path(), Some(Path::new(file)));
     assert_eq!(read(&fs, file), text);
     assert!(!fs.exists(&backup_path(Path::new(file), 1)).unwrap());
 }
@@ -195,20 +259,20 @@ pub fn writes_back_with_a_backup_first<F: PreservesLayout>(
     let path = Path::new(file);
     let layout = layout(format);
     let loaded = load(&fs, path, &layout, &registry()).unwrap();
-    let written = write_back(&fs, &layout, &registry(), &loaded).unwrap();
+    let written = save(&fs, path, &layout, &loaded, &registry()).unwrap();
     let backup = backup_path(path, 1);
     assert_eq!(
         written,
-        Written::Replaced {
-            backup: backup.clone(),
+        Saved::Replaced {
+            backup: Some(backup.clone()),
             others: Vec::new(),
         }
     );
     assert_eq!(fs.read_to_string(&backup).unwrap(), text);
     assert_eq!(read(&fs, file), expected);
     let again = load(&fs, path, &layout, &registry()).unwrap();
-    assert!(!again.migrated.changed());
-    assert_eq!(again.object(), loaded.object());
+    assert!(!again.changed());
+    assert_eq!(again.object, loaded.object);
 }
 
 /// A file another tool owns, as far as a program reading its version and
@@ -230,8 +294,8 @@ pub struct Settings {
 }
 
 /// `text`, a [`Package`] in `format` with keys no type models (at the top,
-/// in `settings`, and `notes`, which the type skips), opened and saved
-/// unchanged, is the same bytes; and so is its write-back.
+/// in `settings`, and `notes`, which the type skips), loaded and saved
+/// unchanged, is the same bytes (and [`Changed::No`]).
 ///
 /// # Panics
 /// When it is not.
@@ -244,9 +308,15 @@ pub fn an_unchanged_object_writes_the_same_bytes<F: PreservesLayout>(
 ) {
     let fs = temp_fs();
     put(&fs, file, text);
-    let opened = open::<F, Package>(&fs, &format, Path::new(file)).unwrap();
-    assert_eq!(format.write_back(text, &opened.object).unwrap(), text);
-    assert_eq!(save(&fs, &format, &opened), Ok(Saved::Unchanged));
+    let (layout, registry) = Layout::unversioned::<Package>(format);
+    let opened = load(&fs, Path::new(file), &layout, &registry).unwrap();
+    let mut out = Vec::new();
+    assert_eq!(layout.write(&opened, &mut out, &registry), Ok(Changed::No));
+    assert_eq!(out, text.as_bytes());
+    assert_eq!(
+        save(&fs, Path::new(file), &layout, &opened, &registry),
+        Ok(Saved::Unchanged)
+    );
     assert_eq!(read(&fs, file), text);
 }
 
@@ -267,14 +337,21 @@ pub fn an_edit_leaves_unmodelled_neighbours<F: PreservesLayout>(
 ) {
     let fs = temp_fs();
     put(&fs, file, text);
-    let mut opened = open::<F, Package>(&fs, &format, Path::new(file)).unwrap();
+    let (layout, registry) = Layout::unversioned::<Package>(format);
+    let mut opened = load(&fs, Path::new(file), &layout, &registry).unwrap();
     assert_eq!(opened.object.version, "1.0.0");
     assert_eq!(opened.object.settings.port, 80);
     opened.object.version = "2.0.0".into();
     opened.object.settings.port = 8080;
-    assert_eq!(save(&fs, &format, &opened), Ok(Saved::Replaced));
+    assert_eq!(
+        save(&fs, Path::new(file), &layout, &opened, &registry),
+        Ok(Saved::Replaced {
+            backup: None,
+            others: Vec::new()
+        })
+    );
     assert_eq!(read(&fs, file), expected);
-    let mut before = format.tree(text).unwrap();
+    let mut before = layout.format().tree_of_text(text).unwrap();
     crate::edit::apply(
         &mut before,
         &[
@@ -289,7 +366,11 @@ pub fn an_edit_leaves_unmodelled_neighbours<F: PreservesLayout>(
         ],
     )
     .unwrap();
-    assert!(format.tree(expected).unwrap().same(&before));
+    assert!(layout
+        .format()
+        .tree_of_text(expected)
+        .unwrap()
+        .same(&before));
 }
 
 /// `text`, holding `settings.port` and `other`, both with keys no type
@@ -311,8 +392,8 @@ pub fn a_rename_or_a_move_keeps_unmodelled_siblings<F: PreservesLayout>(
         from: port.clone(),
         to: "listen".into(),
     };
-    assert_eq!(format.apply(text, &[rename]).unwrap(), renamed);
+    assert_eq!(format.apply_text(text, &[rename]).unwrap(), renamed);
     let to = DocPath::key("other").child_key("port");
     let moved_edit = Edit::Move { from: port, to };
-    assert_eq!(format.apply(text, &[moved_edit]).unwrap(), moved);
+    assert_eq!(format.apply_text(text, &[moved_edit]).unwrap(), moved);
 }
