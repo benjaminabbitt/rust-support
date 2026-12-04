@@ -259,6 +259,12 @@ pub(crate) fn request_stop_pid(_pid: u32) -> bool {
     false
 }
 
+// Windows has no signals: a status is only ever an exit code.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) fn exit_signal(_status: std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
 // No endpoint is measured on Windows (`crate::socket`): the post is said
 // unsupported, never tried over another transport.
 #[cfg_attr(test, mutants::skip)]

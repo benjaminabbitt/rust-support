@@ -6,7 +6,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::task::Poll;
@@ -424,6 +424,11 @@ pub(crate) fn request_stop_pid(pid: u32) -> bool {
         Ok(pid) => unsafe { libc::kill(pid, SIGTERM) == 0 },
         Err(_) => false,
     }
+}
+
+/// The signal that ended the process `status` is of.
+pub(crate) fn exit_signal(status: ExitStatus) -> Option<i32> {
+    status.signal()
 }
 
 /// A unix domain socket's post (`crate::socket::post_local`).

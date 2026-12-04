@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
+use std::process::ExitStatus;
 #[cfg(any(test, feature = "test-support"))]
 use std::process::{Child, Command};
 use std::sync::Arc;
@@ -74,6 +75,11 @@ pub(crate) fn spawn_detached(detach: Detach) -> io::Result<(Process, [Option<Fil
 /// that follows finds it so).
 pub(crate) fn request_stop(child: &dyn ChildWrapper) -> bool {
     imp::request_stop(child)
+}
+
+/// The signal that ended the process `status` is of (`None` on Windows).
+pub(crate) fn exit_signal(status: ExitStatus) -> Option<i32> {
+    imp::exit_signal(status)
 }
 
 /// Ask the one process `pid` to stop, gracefully, never its group; whether

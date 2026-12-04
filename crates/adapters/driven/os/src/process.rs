@@ -116,6 +116,15 @@ pub fn request_stop(child: &Child) -> bool {
     host::request_stop_pid(child.id())
 }
 
+/// The number of the signal that ended the process `status` is of, or
+/// `None`: it exited by itself (any code), or the host has no signals
+/// (Windows). A child's kill or stop ([`Tree::kill_tree`],
+/// [`request_stop`], [`std::process::Child::kill`]) reads back here as
+/// SIGKILL (9) or SIGTERM (15) on unix.
+pub fn exit_signal(status: ExitStatus) -> Option<i32> {
+    host::exit_signal(status)
+}
+
 impl Tree {
     /// The child's process id (the tree's leader).
     pub fn id(&self) -> u32 {
