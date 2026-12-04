@@ -32,6 +32,7 @@
 )]
 
 mod error;
+mod lexical;
 mod os;
 mod real;
 #[cfg(any(test, feature = "test-support"))]
@@ -48,6 +49,7 @@ use ::os::Mode;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CwdError, TargetExists, DOCS, EN_US};
+pub use lexical::normalize_lexically;
 pub use os::Os;
 #[cfg(any(test, feature = "test-support"))]
 pub use recording::{Call, Recording};

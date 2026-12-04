@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ::os::{Mode, Top};
 use tempfile::TempDir;
 
-use crate::{real, CwdError, Entry, Fs, Meta, Open, Perms};
+use crate::{normalize_lexically, real, CwdError, Entry, Fs, Meta, Open, Perms};
 
 /// The real filesystem under `root`: every path the caller gives is
 /// re-rooted there, and every path it is given back is the caller's.
@@ -282,19 +282,15 @@ pub(crate) struct Caller {
 impl Caller {
     /// `path`, which must be absolute (`InvalidInput` otherwise).
     pub(crate) fn parse(path: &Path) -> io::Result<Caller> {
-        let mut components = path.components();
+        let cleaned = normalize_lexically(path);
+        let mut components = cleaned.components();
         let top = Top::take(&mut components).ok_or_else(|| not_absolute(path))?;
-        let mut parts = Vec::new();
-        for component in components {
-            match component {
-                Component::Normal(part) => parts.push(part.to_owned()),
-                Component::ParentDir => {
-                    parts.pop();
-                }
-                Component::CurDir => {}
-                Component::RootDir | Component::Prefix(_) => return Err(not_absolute(path)),
-            }
-        }
+        let parts = components
+            .map(|component| match component {
+                Component::Normal(part) => Ok(part.to_owned()),
+                _ => Err(not_absolute(path)),
+            })
+            .collect::<io::Result<Vec<_>>>()?;
         Ok(Caller { top, parts })
     }
 
