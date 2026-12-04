@@ -633,6 +633,18 @@ fn test_same_file_with_nothing_at_the_path_is_not_found(case: &Case) {
     assert_eq!(e.kind(), ErrorKind::NotFound);
 }
 
+// --- Decision: sync_file makes a handle's appended bytes durable ----------
+
+fn test_sync_file_succeeds_on_an_appended_handle_and_leaves_its_bytes(case: &Case) {
+    let path = case.at("log");
+    let mut file = case.fs.open(&path, Open::Append(Mode::FILE)).unwrap();
+    file.write_all(b"one\n").unwrap();
+    case.fs.sync_file(&file, &path).unwrap();
+    file.write_all(b"two\n").unwrap();
+    case.fs.sync_file(&file, &path).unwrap();
+    assert_eq!(case.fs.read(&path).unwrap(), b"one\ntwo\n");
+}
+
 contract!(
     test_a_relative_path_resolves_against_the_working_directory,
     test_what_is_missing_is_not_found,
@@ -665,6 +677,7 @@ contract!(
     test_same_file_is_true_for_the_file_at_the_path,
     test_same_file_is_false_once_a_rename_replaces_the_file,
     test_same_file_with_nothing_at_the_path_is_not_found,
+    test_sync_file_succeeds_on_an_appended_handle_and_leaves_its_bytes,
 );
 
 contract!(

@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -76,6 +76,20 @@ fn test_every_call_that_changes_the_disk_is_handed_on_and_kept_in_order() {
             Call::RemoveDirAll(temp.clone()),
         ]
     );
+}
+
+#[test]
+fn test_a_file_sync_is_kept_after_the_write_it_makes_durable() {
+    let (fs, base) = recording();
+    let log = base.join("log");
+    let mut file = fs.open(&log, Open::Append(Mode::FILE)).unwrap();
+    file.write_all(b"entry\n").unwrap();
+    fs.sync_file(&file, &log).unwrap();
+    assert_eq!(
+        fs.calls(),
+        vec![Call::Create(log.clone()), Call::SyncFile(log.clone())]
+    );
+    assert_eq!(fs.read(&log).unwrap(), b"entry\n");
 }
 
 #[test]
