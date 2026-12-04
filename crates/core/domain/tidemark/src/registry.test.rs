@@ -234,7 +234,7 @@ fn an_old_object_migrates_through_every_step_in_order() {
     let m = registry().migrate_from(trail(&[]), 0).unwrap();
     assert_eq!(m.applied, [0, 1, 2]);
     assert_eq!((m.from, m.to), (0, 3));
-    assert!(m.changed());
+    assert!(m.migrated());
     assert_eq!(
         m.object,
         V3 {
@@ -254,7 +254,7 @@ fn an_object_starts_at_its_own_version() {
 fn a_current_object_is_untouched() {
     let current = V3 { trail: vec![9] };
     let m = registry().migrate_from(current.clone(), 3).unwrap();
-    assert!(!m.changed());
+    assert!(!m.migrated());
     assert_eq!(m.object, current);
 }
 

@@ -40,9 +40,6 @@ pub(crate) fn read_extension<E: Any>(
             Ok(read) => ExtRead::Current(read),
             Err(why) => raw(why),
         },
-        Stamp::None => raw(MigrateError::NoVersion {
-            key: STAMP.to_string(),
-        }),
         Stamp::Bad(found) => raw(MigrateError::BadVersion {
             key: STAMP.to_string(),
             found,

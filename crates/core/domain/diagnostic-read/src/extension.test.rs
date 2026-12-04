@@ -123,14 +123,23 @@ fn test_an_extension_that_is_not_its_versions_shape_is_kept_raw_undecodable() {
 }
 
 #[test]
-fn test_an_extension_with_no_tidemark_is_kept_raw() {
+fn test_an_extension_with_no_tidemark_is_version_0_and_too_old_for_a_registry_from_1() {
     let bare = json!({"label": "z"});
     let diag = diag_with(bare.clone());
     let ExtRead::Raw { value, why } = diag.extension("demoapp", &versions()) else {
         panic!("raw")
     };
     assert_eq!(value, bare);
-    assert!(matches!(why, MigrateError::NoVersion { .. }), "{why:?}");
+    assert!(
+        matches!(
+            why,
+            MigrateError::TooOld {
+                found: 0,
+                oldest: 1
+            }
+        ),
+        "{why:?}"
+    );
 }
 
 #[test]

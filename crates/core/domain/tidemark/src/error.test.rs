@@ -22,7 +22,7 @@ fn every_variant_has_its_own_code() {
     codes.sort();
     codes.dedup();
     assert_eq!(codes.len(), all);
-    assert_eq!(all, 20);
+    assert_eq!(all, 19);
 }
 
 #[test]

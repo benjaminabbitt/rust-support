@@ -5,12 +5,11 @@ use tidemark_files::comment::CommentSyntax;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
     an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
-    writes_back_with_a_backup_first,
+    writes_back_with_a_backup_first, TextLoader, TextWriter,
 };
 use tidemark_files::mapping::Path;
 use tidemark_files::{
-    load, open, save, write_back, DocPath, Edit, FilesError, Layout, Loader, Saved, SchemaVersion,
-    Value, Writer,
+    load, save, DocPath, Edit, FilesError, Layout, Loader, Saved, SchemaVersion, Value,
 };
 
 use super::{
@@ -82,7 +81,7 @@ fn norway_strings_stay_strings_and_quotes_follow_the_value() {
         on: String,
     }
     let text = "country: no\nversion: 1.10\nmode: 0755\non: yes\n";
-    let read: Norway = Yaml::default().read(text).unwrap();
+    let read: Norway = Yaml::default().typed_text(text).unwrap();
     assert_eq!(
         read,
         Norway {
@@ -92,11 +91,11 @@ fn norway_strings_stay_strings_and_quotes_follow_the_value() {
             on: "yes".into()
         }
     );
-    assert_eq!(Yaml::default().write_back(text, &read).unwrap(), text);
-    let tree = Yaml::default().tree(text).unwrap();
+    assert_eq!(Yaml::default().write_back_text(text, &read).unwrap(), text);
+    let tree = Yaml::default().tree_of_text(text).unwrap();
     assert_eq!(tree.entry("country"), Some(&s("no")));
     assert_eq!(tree.entry("mode"), Some(&s("0755")));
-    let apply = |edits: &[Edit]| Yaml::default().apply(text, edits).unwrap();
+    let apply = |edits: &[Edit]| Yaml::default().apply_text(text, edits).unwrap();
     // A plain string that would read as something else is quoted.
     assert_eq!(
         apply(&[set("country", s("off"))]),
@@ -111,21 +110,24 @@ fn norway_strings_stay_strings_and_quotes_follow_the_value() {
         text.replace("no\n", "se\n")
     );
     let quoted = "a: \"x\" # c\nb: 'y'\nc: |\n  one\n  two\n";
-    let apply = |edits: &[Edit]| Yaml::default().apply(quoted, edits).unwrap();
+    let apply = |edits: &[Edit]| Yaml::default().apply_text(quoted, edits).unwrap();
     assert_eq!(apply(&[set("a", s("z"))]), quoted.replace("\"x\"", "\"z\""));
     assert_eq!(apply(&[set("b", s("z"))]), quoted.replace("'y'", "'z'"));
     assert_eq!(
         apply(&[set("c", s("1\n2\n"))]),
         quoted.replace("one\n  two", "1\n  2")
     );
-    assert!(Yaml::default().no_schema().read::<Norway>(text).is_err());
+    assert!(Yaml::default()
+        .no_schema()
+        .typed_text::<Norway>(text)
+        .is_err());
 }
 
 #[test]
 fn line_ends_are_kept() {
     let text = "a: 1\r\nb:\r\n  c: x # c\r\n";
     let out = Yaml::default()
-        .apply(
+        .apply_text(
             text,
             &[
                 set("b.c", s("y")),
@@ -142,7 +144,7 @@ fn line_ends_are_kept() {
 #[test]
 fn each_kind_of_edit_is_made_or_refused() {
     let text = "list:\n  - one\n  - two # c2\nmap: {x: 1, y: 2}\nn: 1\n";
-    let apply = |edits: &[Edit]| Yaml::default().apply(text, edits);
+    let apply = |edits: &[Edit]| Yaml::default().apply_text(text, edits);
     assert_eq!(apply(&[]).unwrap(), text);
     assert_eq!(
         apply(&[Edit::Remove { path: p("list[0]") }]).unwrap(),
@@ -201,7 +203,7 @@ fn each_kind_of_edit_is_made_or_refused() {
 #[test]
 fn an_edit_of_what_the_text_lacks_or_holds_is_refused() {
     let text = "list:\n  - one\n  - two # c2\nmap: {x: 1, y: 2}\nn: 1\n";
-    let apply = |edits: &[Edit]| Yaml::default().apply(text, edits);
+    let apply = |edits: &[Edit]| Yaml::default().apply_text(text, edits);
     assert_eq!(
         apply(&[Edit::Insert {
             path: p("n"),
@@ -266,20 +268,23 @@ fn malformed_text_is_refused_before_any_edit() {
     ] {
         assert!(
             matches!(
-                Yaml::default().apply(text, &[set("a", Value::Int(3))]),
+                Yaml::default().apply_text(text, &[set("a", Value::Int(3))]),
                 Err(FilesError::Parse { .. })
             ),
             "{text}"
         );
-        assert!(Yaml::default().tree(text).is_err(), "{text}");
+        assert!(Yaml::default().tree_of_text(text).is_err(), "{text}");
     }
 }
 
 #[test]
 fn an_empty_or_comment_only_file_is_an_empty_mapping() {
-    assert_eq!(Yaml::default().tree("").unwrap(), Value::Map(Vec::new()));
     assert_eq!(
-        Yaml::default().tree("\u{feff}# only\n\n").unwrap(),
+        Yaml::default().tree_of_text("").unwrap(),
+        Value::Map(Vec::new())
+    );
+    assert_eq!(
+        Yaml::default().tree_of_text("\u{feff}# only\n\n").unwrap(),
         Value::Map(Vec::new())
     );
     #[derive(Deserialize, PartialEq, Debug, Default)]
@@ -288,11 +293,11 @@ fn an_empty_or_comment_only_file_is_an_empty_mapping() {
         n: u8,
     }
     assert_eq!(
-        Yaml::default().read::<Defaults>(""),
+        Yaml::default().typed_text::<Defaults>(""),
         Ok(Defaults::default())
     );
     let out = Yaml::default()
-        .apply(
+        .apply_text(
             "# only",
             &[Edit::Insert {
                 path: p("k"),
@@ -303,7 +308,7 @@ fn an_empty_or_comment_only_file_is_an_empty_mapping() {
     assert_eq!(out, "# only\nk: v\n");
     let out = Yaml::default()
         .stream()
-        .apply(
+        .apply_text(
             "",
             &[Edit::Insert {
                 path: p("[0]"),
@@ -312,7 +317,7 @@ fn an_empty_or_comment_only_file_is_an_empty_mapping() {
         )
         .unwrap();
     assert_eq!(
-        Yaml::default().stream().tree(&out).unwrap(),
+        Yaml::default().stream().tree_of_text(&out).unwrap(),
         Value::Seq(vec![Value::Map(vec![("k".into(), Value::Int(1))])])
     );
 }
@@ -363,19 +368,19 @@ struct Defaults {
 #[test]
 fn helm_values_are_edited_in_place_and_an_aliased_anchor_is_refused() {
     let yaml = Yaml::default();
-    let mut values: Helm = yaml.read(VALUES).unwrap();
-    assert_eq!(yaml.write_back(VALUES, &values).unwrap(), VALUES);
+    let mut values: Helm = yaml.typed_text(VALUES).unwrap();
+    assert_eq!(yaml.write_back_text(VALUES, &values).unwrap(), VALUES);
     values.image.tag = "1.5.0".into();
     values.ingress.enabled = true;
     assert_eq!(
-        yaml.write_back(VALUES, &values).unwrap(),
+        yaml.write_back_text(VALUES, &values).unwrap(),
         VALUES
             .replace("\"1.4.2\"", "\"1.5.0\"")
             .replace("enabled: false", "enabled: true")
     );
     values.defaults.retries = 5;
     assert_eq!(
-        yaml.write_back(VALUES, &values),
+        yaml.write_back_text(VALUES, &values),
         Err(FilesError::AliasedAnchor {
             format: "yaml".into(),
             path: "defaults.retries".into(),
@@ -384,7 +389,7 @@ fn helm_values_are_edited_in_place_and_an_aliased_anchor_is_refused() {
     );
     let refused = |edit: Edit| {
         matches!(
-            yaml.apply(VALUES, &[edit]),
+            yaml.apply_text(VALUES, &[edit]),
             Err(FilesError::AliasedAnchor { .. })
         )
     };
@@ -411,12 +416,12 @@ fn helm_values_are_edited_in_place_and_an_aliased_anchor_is_refused() {
     // An anchor no alias repeats is any node.
     let lone = "a: &x\n  b: 1\n";
     assert_eq!(
-        yaml.apply(lone, &[set("a.b", Value::Int(2))]).unwrap(),
+        yaml.apply_text(lone, &[set("a.b", Value::Int(2))]).unwrap(),
         "a: &x\n  b: 2\n"
     );
     // A merged-in value is not the mapping's own.
     assert!(matches!(
-        yaml.apply(VALUES, &[set("ingress.timeout", s("1s"))]),
+        yaml.apply_text(VALUES, &[set("ingress.timeout", s("1s"))]),
         Err(FilesError::NoSuchPath { .. })
     ));
 }
@@ -445,10 +450,10 @@ spec:
 #[test]
 fn a_k8s_stream_is_edited_document_by_document() {
     let yaml = Yaml::default().stream();
-    let tree = yaml.tree(MANIFEST).unwrap();
+    let tree = yaml.tree_of_text(MANIFEST).unwrap();
     assert_eq!(tree.get(&p("[1].spec.replicas")), Some(&Value::Int(2)));
     let out = yaml
-        .apply(
+        .apply_text(
             MANIFEST,
             &[
                 set(
@@ -474,14 +479,14 @@ fn a_k8s_stream_is_edited_document_by_document() {
     struct Object {
         kind: String,
     }
-    let objects: Vec<Object> = yaml.read(MANIFEST).unwrap();
+    let objects: Vec<Object> = yaml.typed_text(MANIFEST).unwrap();
     assert_eq!(objects.len(), 2);
     assert!(matches!(
-        yaml.apply(MANIFEST, &[set("spec", Value::Null)]),
+        yaml.apply_text(MANIFEST, &[set("spec", Value::Null)]),
         Err(FilesError::NoSuchPath { .. })
     ));
     assert!(matches!(
-        yaml.apply(MANIFEST, &[set("[7].spec", Value::Null)]),
+        yaml.apply_text(MANIFEST, &[set("[7].spec", Value::Null)]),
         Err(FilesError::NoSuchPath { .. })
     ));
     assert_eq!(
@@ -514,35 +519,47 @@ impl From<Settings> for SettingsV2 {
     }
 }
 
-fn registry() -> tidemark::Registry<SettingsV2> {
-    tidemark::Registry::builder(1, 2)
-        .forward::<Settings, SettingsV2>(1)
+fn registry(base: tidemark::Version) -> tidemark::Registry<SettingsV2> {
+    tidemark::Registry::builder(base, base + 1)
+        .forward::<Settings, SettingsV2>(base)
         .build()
         .unwrap()
 }
 
 fn migrated(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(1, at, text)
+}
+
+/// `text` with no stamp (or the stamp 0), which is version 0, migrated to 1.
+fn migrated_unstamped(at: impl SchemaVersion + 'static, text: &str) -> String {
+    migrated_from(tidemark::UNSTAMPED, at, text)
+}
+
+fn migrated_from(base: tidemark::Version, at: impl SchemaVersion + 'static, text: &str) -> String {
     let fs = temp_fs();
     put(&fs, "/f.yaml", text);
     let layout = Layout::new(Yaml::default())
         .version_at(at)
-        .unstamped(tidemark::Unstamped::As(1))
-        .at::<Settings>(1)
-        .at::<SettingsV2>(2)
+        .at::<Settings>(base)
+        .at::<SettingsV2>(base + 1)
         .step_edits(
-            1,
+            base,
             vec![Edit::Rename {
                 from: DocPath::key("engine"),
                 to: "runtime".into(),
             }],
         );
-    let loaded = load(&fs, FilePath::new("/f.yaml"), &layout, &registry()).unwrap();
-    write_back(&fs, &layout, &registry(), &loaded).unwrap();
+    let loaded = load(&fs, FilePath::new("/f.yaml"), &layout, &registry(base)).unwrap();
+    save(
+        &fs,
+        loaded.path().unwrap(),
+        &layout,
+        &loaded,
+        &registry(base),
+    )
+    .unwrap();
     let written = read(&fs, "/f.yaml");
-    assert_eq!(
-        layout.detect(&fs, FilePath::new("/f.yaml"), &written),
-        Ok(2)
-    );
+    assert_eq!(layout.detect(&mut written.as_bytes()), Ok(base + 1));
     written
 }
 
@@ -558,8 +575,8 @@ fn the_compose_and_openapi_presets_are_an_extension_key() {
             .replace("x-tidemark: 1", "x-tidemark: 2")
     );
     assert_eq!(
-        migrated(ComposeExtension, COMPOSE),
-        format!("{}x-tidemark: 2\n", COMPOSE.replace("engine", "runtime"))
+        migrated_unstamped(ComposeExtension, COMPOSE),
+        format!("{}x-tidemark: 1\n", COMPOSE.replace("engine", "runtime"))
     );
     let api = "openapi: 3.1.0\nengine: x\ninfo:\n  title: Demo\n  version: 1.2.3\nx-tidemark: 1\n";
     let out = migrated(OpenApiExtension, api);
@@ -575,17 +592,17 @@ fn the_compose_and_openapi_presets_are_an_extension_key() {
 #[test]
 fn the_k8s_preset_is_an_annotation_written_as_a_string() {
     let object = "apiVersion: v1\nkind: ConfigMap\nengine: x\nmetadata:\n  name: demo\n  annotations:\n    owner: me\n";
-    let out = migrated(K8sAnnotation, object);
+    let out = migrated_unstamped(K8sAnnotation, object);
     assert_eq!(
         out,
         object
             .replace("engine", "runtime")
-            .replace("owner: me\n", "owner: me\n    tidemark.dev/schema: '2'\n")
+            .replace("owner: me\n", "owner: me\n    tidemark.dev/schema: '1'\n")
     );
     assert_eq!(
-        migrated(
+        migrated_unstamped(
             K8sAnnotation,
-            &out.replace("'2'", "'1'").replace("runtime", "engine")
+            &out.replace("'1'", "'0'").replace("runtime", "engine")
         ),
         out
     );
@@ -598,10 +615,10 @@ fn the_k8s_preset_is_an_annotation_written_as_a_string() {
 #[test]
 fn the_comment_preset_stamps_only_its_bytes() {
     let text = "%YAML 1.2\n---\n# settings\nengine: x # which\nurl: 'http://h/#frag'\n";
-    let written = migrated(YamlComment, text);
+    let written = migrated_unstamped(YamlComment, text);
     assert_eq!(
         written,
-        format!("# tidemark: 2\n{}", text.replace("engine", "runtime"))
+        format!("# tidemark: 1\n{}", text.replace("engine", "runtime"))
     );
     let next = CommentMarker::top(YamlSyntax::default()).next_to(p("url"));
     assert_eq!(
@@ -635,9 +652,19 @@ fn an_unstamped_chart_is_a_plain_path_edit() {
     let fs = temp_fs();
     let chart = "apiVersion: v2\nname: demo\n# bumped by the release\nversion: 0.4.1\nappVersion: \"1.4.2\"\n";
     put(&fs, "/Chart.yaml", chart);
-    let mut opened = open::<_, Chart>(&fs, &Yaml::default(), FilePath::new("/Chart.yaml")).unwrap();
+    let (layout, registry) = Layout::unversioned::<Chart>(Yaml::default());
+    let mut opened = load(&fs, FilePath::new("/Chart.yaml"), &layout, &registry).unwrap();
     opened.object.version = "0.5.0".into();
-    assert_eq!(save(&fs, &Yaml::default(), &opened), Ok(Saved::Replaced));
+    assert!(matches!(
+        save(
+            &fs,
+            FilePath::new("/Chart.yaml"),
+            &layout,
+            &opened,
+            &registry
+        ),
+        Ok(Saved::Replaced { backup: None, .. })
+    ));
     assert_eq!(read(&fs, "/Chart.yaml"), chart.replace("0.4.1", "0.5.0"));
     let _ = Path::stamp();
 }
@@ -645,8 +672,18 @@ fn an_unstamped_chart_is_a_plain_path_edit() {
 #[test]
 fn a_replaced_strings_style_is_kept_only_where_it_reads_the_same() {
     let text = "a: 'y'\nb: |\n  one\n  two\nc: >\n  folded\n  text\nl:\n  - x\n";
-    let apply = |path: &str, v: &str| Yaml::default().apply(text, &[set(path, s(v))]).unwrap();
-    let read = |out: &str, path: &str| Yaml::default().tree(out).unwrap().get(&p(path)).cloned();
+    let apply = |path: &str, v: &str| {
+        Yaml::default()
+            .apply_text(text, &[set(path, s(v))])
+            .unwrap()
+    };
+    let read = |out: &str, path: &str| {
+        Yaml::default()
+            .tree_of_text(out)
+            .unwrap()
+            .get(&p(path))
+            .cloned()
+    };
     let multi = apply("a", "1\n2");
     assert!(!multi.contains("a: '1"), "{multi}");
     assert_eq!(read(&multi, "a"), Some(s("1\n2")));
@@ -660,17 +697,17 @@ fn a_replaced_strings_style_is_kept_only_where_it_reads_the_same() {
     let lone = "a: &x\n  b: 1\nc: x\n";
     assert_eq!(
         Yaml::default()
-            .apply(lone, &[set("a.b", Value::Int(2))])
+            .apply_text(lone, &[set("a.b", Value::Int(2))])
             .unwrap(),
         "a: &x\n  b: 2\nc: x\n"
     );
     assert!(matches!(
-        Yaml::default().apply("", &[set("", Value::Seq(Vec::new()))]),
+        Yaml::default().apply_text("", &[set("", Value::Seq(Vec::new()))]),
         Err(FilesError::Unsupported { .. })
     ));
     let stream = Yaml::default().stream();
     let out = stream
-        .apply(
+        .apply_text(
             "# c\n",
             &[
                 Edit::Insert {
@@ -685,7 +722,7 @@ fn a_replaced_strings_style_is_kept_only_where_it_reads_the_same() {
         )
         .unwrap();
     assert_eq!(
-        stream.tree(&out).unwrap().get(&p("[1].j")),
+        stream.tree_of_text(&out).unwrap().get(&p("[1].j")),
         Some(&Value::Int(2))
     );
 }

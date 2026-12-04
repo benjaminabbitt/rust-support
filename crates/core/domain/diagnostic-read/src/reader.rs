@@ -63,7 +63,7 @@ impl Reader {
     /// `value`, a JSON value already parsed (a YAML entry, read by its
     /// caller, is read this way).
     ///
-    /// No `tidemark` is the shapes before the line, version 0. The
+    /// No `tidemark` is the shapes before the line, `UNSTAMPED`. The
     /// registry reads the versions it has; a version above it, a shape it
     /// cannot load, or a `tidemark` that is not a version is
     /// [`Read::Degraded`] when the value has a `message` (rustc's own
@@ -72,7 +72,6 @@ impl Reader {
     pub fn value(&self, value: Value) -> Read {
         let version = match stamp(&value) {
             Stamp::Version(version) => Some(version),
-            Stamp::None => Some(0),
             Stamp::Bad(_) => None,
         };
         let read = version.and_then(|version| self.versions.read(version, &value).ok());

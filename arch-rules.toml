@@ -15,14 +15,15 @@ presentation = ["presentation"]
 # (tidemark-json, tidemark-toml, tidemark-yaml), so a consumer compiles only the
 # parsers it reads with.
 file-forms = ["tidemark-files"]
+env-snapshot = ["process-env"]
 
 [roles."core/domain"]
 allow = ["core/*"]
 rule = "the core depends on the core only"
 
 [roles."adapters/driven"]
-allow = ["core/*", "@platform", "@file-forms"]
-rule = "a driven adapter depends on no other adapter but the platform seams and the file forms' core"
+allow = ["core/*", "@platform", "@file-forms", "@env-snapshot"]
+rule = "a driven adapter depends on no other adapter but the platform seams, the file forms' core and the environment snapshot (a build script reads cargo's variables through it)"
 
 [roles."adapters/driving"]
 allow = ["core/*", "@presentation"]

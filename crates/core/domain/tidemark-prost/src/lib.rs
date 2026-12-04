@@ -43,6 +43,10 @@ impl Decoders {
 /// Decode `bytes`, written as version `from`, as that version's type and
 /// carry it up to the registry's current type, in memory.
 ///
+/// A stored stamp that is absent is protobuf's 0, which is
+/// [`tidemark::UNSTAMPED`]: `from` of 0 is a document with no version, and
+/// the registry's `readable` says whether it still reads.
+///
 /// # Errors
 /// [`Registry::readable`]'s, [`MigrateError::NoLoader`] for a version with no
 /// decoder, [`MigrateError::Undecodable`] for bytes that are not that

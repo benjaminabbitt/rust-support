@@ -95,7 +95,12 @@ Writing a script with an executable mode and exec'ing it is racy in a
 multithreaded test process (a thread's fork holds a copy of the writer: "text
 file busy", ETXTBSY), and a retry or a sleep only hides that. The program is a
 link to a committed shim that `sh`-reads the script beside it, so no file the
-test wrote is ever exec'd. `just lint-fixtures` (`scripts/exec-mode-check.sh`,
+test wrote is ever exec'd. On Windows (no symlink privilege) the program is `<path>.exe`, a small
+executable the crate's build script compiles from `shim/main.rs` and embeds,
+written whole beside `<path>.body`; it runs the body with Git for Windows'
+`sh`. An executable, not a batch file: a `Command` finds `git` as `git.exe`
+(std tries `.exe` alone) and it takes an argument holding a line break, which
+cmd.exe cannot. `install_program` returns that path. `just lint-fixtures` (`scripts/exec-mode-check.sh`,
 part of `just lint`) fails a test line that gives a file an executable mode,
 unless it is listed with its reason in `scripts/exec-mode-allow.txt`.
 

@@ -2,7 +2,7 @@
 //! the integer that only increases and routes a document to its up- and
 //! downcasts. Never the application's version (a `version` field a package
 //! manager reads): that is data like any other, changed by an ordinary edit
-//! ([`open`](crate::open), [`save`](crate::save)).
+//! ([`load`](crate::load), [`save`](crate::save)).
 //!
 //! One interface, [`SchemaVersion`]; every location is an implementation of
 //! it, none special to the engine.
@@ -142,18 +142,103 @@ impl Scheme {
     }
 }
 
-/// A document as a mapping reads it: its file, its text, its tree, and the
-/// other files the mapping keeps the schema version in ([`SchemaVersion::schema_files`]),
-/// read with it (`None` where there is none).
-#[derive(Clone, Copy, Debug)]
-pub struct Source<'a> {
-    pub path: &'a std::path::Path,
-    pub text: &'a str,
-    pub tree: &'a Value,
-    pub files: &'a BTreeMap<PathBuf, Option<Vec<u8>>>,
+/// What a stream's name is in an error, when it came from no file.
+pub const STREAM: &str = "<stream>";
+
+/// Where a document came from: its file, and the other files the mapping
+/// keeps the schema version in ([`SchemaVersion::schema_files`]), read with
+/// it (`None` where there is none). Only the path layer ([`load`](crate::load))
+/// knows a file; a document read from a stream has no origin.
+#[derive(Clone, Debug)]
+pub struct Origin {
+    path: PathBuf,
+    files: BTreeMap<PathBuf, Option<Vec<u8>>>,
 }
 
-impl Source<'_> {
+impl Origin {
+    /// A file, and the bytes of each of its mapping's other files.
+    pub fn new(path: &std::path::Path, files: BTreeMap<PathBuf, Option<Vec<u8>>>) -> Origin {
+        Origin {
+            path: path.to_path_buf(),
+            files,
+        }
+    }
+
+    /// The file.
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// Each of the mapping's other files and its bytes, `None` for one that
+    /// was not there.
+    pub fn files(&self) -> &BTreeMap<PathBuf, Option<Vec<u8>>> {
+        &self.files
+    }
+}
+
+/// A document as a form reads it, once, from a stream: its text, as read
+/// (a lossless write keeps every byte of it no edit names), its tree, and
+/// where it came from, if a file. Owned: a mapping, a typed read and an
+/// edit all work from it, so nothing reads the stream twice.
+#[derive(Clone, Debug)]
+pub struct Source {
+    text: String,
+    tree: Value,
+    origin: Option<Origin>,
+}
+
+impl Source {
+    /// A document of `text`, which a form read as `tree`.
+    pub fn new(text: String, tree: Value) -> Source {
+        Source {
+            text,
+            tree,
+            origin: None,
+        }
+    }
+
+    /// The same document, read from the file `origin` says.
+    #[must_use]
+    pub fn with_origin(mut self, origin: Origin) -> Source {
+        self.origin = Some(origin);
+        self
+    }
+
+    /// The text that was read.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The text as a tree: every key, the ones no type models too.
+    pub fn tree(&self) -> &Value {
+        &self.tree
+    }
+
+    /// The file it came from; `None` for a stream.
+    pub fn origin(&self) -> Option<&Origin> {
+        self.origin.as_ref()
+    }
+
+    /// What errors call it: its file, or [`STREAM`].
+    pub fn name(&self) -> String {
+        self.origin
+            .as_ref()
+            .map_or_else(|| STREAM.to_string(), |o| o.path.display().to_string())
+    }
+
+    /// The origin a mapping that keeps the schema version in `key`, a file
+    /// beside the document, needs.
+    ///
+    /// # Errors
+    /// [`FilesError::NeedsFile`] for a stream.
+    pub fn file_origin(&self, key: &str) -> Result<&Origin, FilesError> {
+        self.origin.as_ref().ok_or_else(|| FilesError::NeedsFile {
+            key: key.to_string(),
+        })
+    }
+}
+
+impl Source {
     /// `found` at `key` is no version: the registry's error, naming the
     /// file.
     pub fn bad_version(&self, key: &str, found: &Found) -> FilesError {
@@ -166,7 +251,7 @@ impl Source<'_> {
     /// The registry's `cause`, naming the file.
     pub fn migrate_error(&self, cause: MigrateError) -> FilesError {
         FilesError::Migrate {
-            path: self.path.display().to_string(),
+            path: self.name(),
             cause,
         }
     }
@@ -197,7 +282,7 @@ pub trait SchemaVersion {
     /// # Errors
     /// [`Source::bad_version`] for a stamp that is no version, and the
     /// mapping's own.
-    fn locate_schema_version(&self, doc: &Source<'_>) -> Result<Option<Version>, FilesError>;
+    fn locate_schema_version(&self, doc: &Source) -> Result<Option<Version>, FilesError>;
 
     /// What a stamp is called, as errors say it (a path, a marker, a file).
     fn key(&self) -> String {
@@ -229,7 +314,7 @@ pub trait SchemaVersion {
     /// The mapping's own.
     // A default that restamps nothing: `vec![]` is the same nothing.
     #[cfg_attr(test, mutants::skip)]
-    fn restamp_edits(&self, doc: &Source<'_>, version: Version) -> Result<Vec<Edit>, FilesError> {
+    fn restamp_edits(&self, doc: &Source, version: Version) -> Result<Vec<Edit>, FilesError> {
         let _ = (doc, version);
         Ok(Vec::new())
     }
@@ -253,7 +338,7 @@ pub trait SchemaVersion {
     #[cfg_attr(test, mutants::skip)]
     fn restamp_files(
         &self,
-        doc: &Source<'_>,
+        doc: &Source,
         version: Version,
     ) -> Result<Vec<(PathBuf, Vec<u8>)>, FilesError> {
         let _ = (doc, version);
@@ -264,9 +349,9 @@ pub trait SchemaVersion {
 /// A plain function locates a schema version, and restamps nothing.
 impl<F> SchemaVersion for F
 where
-    F: Fn(&Source<'_>) -> Result<Option<Version>, FilesError>,
+    F: Fn(&Source) -> Result<Option<Version>, FilesError>,
 {
-    fn locate_schema_version(&self, doc: &Source<'_>) -> Result<Option<Version>, FilesError> {
+    fn locate_schema_version(&self, doc: &Source) -> Result<Option<Version>, FilesError> {
         self(doc)
     }
 }
@@ -307,12 +392,12 @@ impl Path {
 }
 
 impl SchemaVersion for Path {
-    fn locate_schema_version(&self, doc: &Source<'_>) -> Result<Option<Version>, FilesError> {
+    fn locate_schema_version(&self, doc: &Source) -> Result<Option<Version>, FilesError> {
         let keyed = matches!(self.path.segments().first(), Some(Segment::Key(_)));
-        if keyed && !matches!(doc.tree, Value::Map(_)) {
+        if keyed && !matches!(doc.tree(), Value::Map(_)) {
             return Err(doc.migrate_error(MigrateError::RootNotAMapping));
         }
-        let Some(value) = doc.tree.get(&self.path) else {
+        let Some(value) = doc.tree().get(&self.path) else {
             return Ok(None);
         };
         let found = Found::of(value);
@@ -327,7 +412,7 @@ impl SchemaVersion for Path {
         vec![self.path.clone()]
     }
 
-    fn restamp_edits(&self, _doc: &Source<'_>, version: Version) -> Result<Vec<Edit>, FilesError> {
+    fn restamp_edits(&self, _doc: &Source, version: Version) -> Result<Vec<Edit>, FilesError> {
         Ok(vec![Edit::Set {
             path: self.path.clone(),
             value: self.scheme.render(version),
@@ -369,8 +454,9 @@ impl Sidecar {
 }
 
 impl SchemaVersion for Sidecar {
-    fn locate_schema_version(&self, doc: &Source<'_>) -> Result<Option<Version>, FilesError> {
-        let Some(Some(bytes)) = doc.files.get(&self.at(doc.path)) else {
+    fn locate_schema_version(&self, doc: &Source) -> Result<Option<Version>, FilesError> {
+        let origin = doc.file_origin(&self.key())?;
+        let Some(Some(bytes)) = origin.files.get(&self.at(&origin.path)) else {
             return Ok(None);
         };
         let found = Found::Text(String::from_utf8_lossy(bytes).trim().to_string());
@@ -387,11 +473,12 @@ impl SchemaVersion for Sidecar {
 
     fn restamp_files(
         &self,
-        doc: &Source<'_>,
+        doc: &Source,
         version: Version,
     ) -> Result<Vec<(PathBuf, Vec<u8>)>, FilesError> {
         let text = format!("{}\n", self.scheme.render_text(version));
-        Ok(vec![(self.at(doc.path), text.into_bytes())])
+        let origin = doc.file_origin(&self.key())?;
+        Ok(vec![(self.at(&origin.path), text.into_bytes())])
     }
 }
 
@@ -426,7 +513,7 @@ macro_rules! preset {
         impl $crate::SchemaVersion for $name {
             fn locate_schema_version(
                 &self,
-                doc: &$crate::Source<'_>,
+                doc: &$crate::Source,
             ) -> Result<Option<$crate::mapping::Version>, $crate::FilesError> {
                 self.mapping().locate_schema_version(doc)
             }
@@ -441,7 +528,7 @@ macro_rules! preset {
             }
             fn restamp_edits(
                 &self,
-                doc: &$crate::Source<'_>,
+                doc: &$crate::Source,
                 version: $crate::mapping::Version,
             ) -> Result<Vec<$crate::Edit>, $crate::FilesError> {
                 self.mapping().restamp_edits(doc, version)
@@ -455,7 +542,7 @@ macro_rules! preset {
             }
             fn restamp_files(
                 &self,
-                doc: &$crate::Source<'_>,
+                doc: &$crate::Source,
                 version: $crate::mapping::Version,
             ) -> Result<Vec<(std::path::PathBuf, Vec<u8>)>, $crate::FilesError> {
                 self.mapping().restamp_files(doc, version)

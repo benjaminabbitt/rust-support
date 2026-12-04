@@ -22,6 +22,7 @@
 //!   `version`.
 
 use std::any::Any;
+use std::io::{Read, Write};
 use std::ops::Range;
 
 use doc_path::{DocPath, Segment};
@@ -30,7 +31,9 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Key, Table
 
 use tidemark_files::comment::{CommentSyntax, Marker};
 use tidemark_files::mapping::{stamp_table, Path};
-use tidemark_files::{edit, Edit, FilesError, Loader, PreservesLayout, Value, Writer};
+use tidemark_files::{
+    edit, read_text, write_text, Edit, FilesError, Loader, PreservesLayout, Source, Value, Writer,
+};
 
 /// The key serde gives a TOML datetime under, as a one-key table.
 const DATETIME: &str = "$__toml_private_datetime";
@@ -48,12 +51,14 @@ impl Loader for Toml {
         "toml"
     }
 
-    fn tree(&self, text: &str) -> Result<Value, FilesError> {
-        toml_edit::de::from_str(text).map_err(parse_error)
+    fn read(&self, input: &mut dyn Read) -> Result<Source, FilesError> {
+        let text = read_text(input)?;
+        let tree = toml_edit::de::from_str(&text).map_err(parse_error)?;
+        Ok(Source::new(text, tree))
     }
 
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
-        toml_edit::de::from_str(text).map_err(parse_error)
+    fn typed<T: DeserializeOwned + Any>(&self, source: &Source) -> Result<T, FilesError> {
+        toml_edit::de::from_str(source.text()).map_err(parse_error)
     }
 }
 
@@ -404,18 +409,29 @@ fn splice(original: &str, edits: &[Edit]) -> Option<String> {
 }
 
 impl Writer for Toml {
-    fn apply(&self, original: &str, edits: &[Edit]) -> Result<String, FilesError> {
-        if let Some(spliced) = splice(original, edits) {
-            return Ok(spliced);
-        }
-        let mut doc: DocumentMut = original.parse().map_err(parse_error)?;
-        let mut tree = self.tree(original)?;
-        for one in edits {
-            apply_one(&mut doc, &tree, one)?;
-            edit::apply_one(&mut tree, one)?;
-        }
-        Ok(line_ends_as(original, &doc.to_string()))
+    fn apply(
+        &self,
+        source: &Source,
+        edits: &[Edit],
+        output: &mut dyn Write,
+    ) -> Result<(), FilesError> {
+        write_text(output, &edited(source, edits)?)
     }
+}
+
+/// `source`'s text with `edits` made.
+fn edited(source: &Source, edits: &[Edit]) -> Result<String, FilesError> {
+    let original = source.text();
+    if let Some(spliced) = splice(original, edits) {
+        return Ok(spliced);
+    }
+    let mut doc: DocumentMut = original.parse().map_err(parse_error)?;
+    let mut tree = source.tree().clone();
+    for one in edits {
+        apply_one(&mut doc, &tree, one)?;
+        edit::apply_one(&mut tree, one)?;
+    }
+    Ok(line_ends_as(original, &doc.to_string()))
 }
 
 impl PreservesLayout for Toml {}

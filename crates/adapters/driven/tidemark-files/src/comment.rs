@@ -165,14 +165,14 @@ impl<S: CommentSyntax> Marker<S> {
 }
 
 impl<S: CommentSyntax> SchemaVersion for Marker<S> {
-    fn locate_schema_version(&self, doc: &Source<'_>) -> Result<Option<Version>, FilesError> {
-        let Some((ranges, _)) = self.place(doc.text)? else {
+    fn locate_schema_version(&self, doc: &Source) -> Result<Option<Version>, FilesError> {
+        let Some((ranges, _)) = self.place(doc.text())? else {
             return Ok(None);
         };
-        let Some(word) = self.stamp_word(doc.text, &ranges) else {
+        let Some(word) = self.stamp_word(doc.text(), &ranges) else {
             return Ok(None);
         };
-        let found = Found::Text(doc.text[word].to_string());
+        let found = Found::Text(doc.text()[word].to_string());
         doc.version(&self.scheme, &self.key(), &found).map(Some)
     }
 

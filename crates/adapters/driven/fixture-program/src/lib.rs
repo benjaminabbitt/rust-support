@@ -19,9 +19,11 @@
 //! "install the shim once per process" is not: any write in a process whose
 //! test threads fork is exposed until its writers' copies are gone.
 //!
-//! Unix only (it needs `sh` and links): [`install_program`] fails with
-//! `Unsupported` where the filesystem's flavor is not unix, and a test skips
-//! there as it already must.
+//! On Windows there is no symlink privilege to rely on, so the program is a
+//! `<program>.exe` the process writes whole ([`WINDOWS_SHIM`]), which runs
+//! `<program>.body` with Git for Windows' `sh`. A test may name the program
+//! without its extension: a `Command` finds the `.exe`. Both forms need
+//! `sh`: where none is found the program fails when run.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -40,12 +42,12 @@ pub const SHIM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/interpret.sh");
 ///
 /// In the body `$0` is `<program>.body`, so `dirname "$0"` is the program's
 /// directory. The parent directory must exist (`NotFound`).
+///
+/// On Windows the program is `<path>.exe` (the returned path) and the body `<path>.body`; in the body
+/// `$0` is that body path with forward slashes.
 pub fn install_program(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathBuf> {
-    if fs.os().flavor() != Flavor::Unix {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "a fixture program needs sh and links: unix only",
-        ));
+    if fs.os().flavor() == Flavor::Windows {
+        return install_windows(fs, path, body);
     }
     let host = host_fs()?;
     shim_ready(&host, Path::new(SHIM))?;
@@ -53,6 +55,39 @@ pub fn install_program(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathB
     let real = fs.real_path(path)?;
     link(&host, Path::new(SHIM), &real)?;
     Ok(real)
+}
+
+/// Whether this host can run a fixture program: unix always, Windows when
+/// `sh` runs (Git for Windows' on the PATH). The one answer every test that
+/// installs a program asks before it does, so a host without `sh` skips
+/// instead of failing.
+pub fn runs_scripts() -> bool {
+    if os::host().flavor() == Flavor::Unix {
+        return true;
+    }
+    static SH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SH.get_or_init(|| {
+        std::process::Command::new("sh")
+            .args(["-c", "exit 0"])
+            .status()
+            .is_ok_and(|status| status.success())
+    })
+}
+
+/// The executable every Windows fixture program is (`shim/main.rs`, compiled
+/// by the build script): it runs `<program>.body` with `sh`. An executable,
+/// not a batch file: a `Command` finds it by name (std tries `.exe` alone),
+/// and it takes an argument holding a line break, which cmd.exe cannot.
+const WINDOWS_SHIM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fixture-shim.bin"));
+
+/// The Windows form of [`install_program`]: `<path>.exe` and `<path>.body`.
+fn install_windows(fs: &dyn Fs, path: &Path, body: &str) -> io::Result<PathBuf> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".exe");
+    let program = PathBuf::from(name);
+    fs.write_atomic(&beside(path), body.as_bytes(), Perms::Exact(Mode::FILE))?;
+    fs.write_atomic(&program, WINDOWS_SHIM, Perms::Exact(Mode::FILE))?;
+    fs.real_path(&program)
 }
 
 /// `<program>.body`.

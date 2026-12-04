@@ -20,6 +20,7 @@
 //!   [`Sidecar`](tidemark_files::mapping::Sidecar).
 
 use std::any::Any;
+use std::io::{Read, Write};
 use std::ops::Range;
 
 use doc_path::{DocPath, Segment};
@@ -30,7 +31,9 @@ use serde::de::DeserializeOwned;
 
 use tidemark_files::comment::{CommentSyntax, Marker};
 use tidemark_files::mapping::{stamp_table, Path};
-use tidemark_files::{edit, Edit, FilesError, Loader, PreservesLayout, Value, Writer};
+use tidemark_files::{
+    edit, read_text, write_text, Edit, FilesError, Loader, PreservesLayout, Source, Value, Writer,
+};
 
 /// Which JSON is read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -115,12 +118,16 @@ impl Loader for Json {
         Json::name(self)
     }
 
-    fn tree(&self, text: &str) -> Result<Value, FilesError> {
-        jsonc_parser::parse_to_serde_value(text, &self.options()).map_err(|e| self.parse_error(e))
+    fn read(&self, input: &mut dyn Read) -> Result<Source, FilesError> {
+        let text = read_text(input)?;
+        let tree = jsonc_parser::parse_to_serde_value(&text, &self.options())
+            .map_err(|e| self.parse_error(e))?;
+        Ok(Source::new(text, tree))
     }
 
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
-        jsonc_parser::parse_to_serde_value(text, &self.options()).map_err(|e| self.parse_error(e))
+    fn typed<T: DeserializeOwned + Any>(&self, source: &Source) -> Result<T, FilesError> {
+        jsonc_parser::parse_to_serde_value(source.text(), &self.options())
+            .map_err(|e| self.parse_error(e))
     }
 }
 
@@ -300,15 +307,20 @@ fn tidy_open(container: &CstNode) {
 }
 
 impl Writer for Json {
-    fn apply(&self, original: &str, edits: &[Edit]) -> Result<String, FilesError> {
+    fn apply(
+        &self,
+        source: &Source,
+        edits: &[Edit],
+        output: &mut dyn Write,
+    ) -> Result<(), FilesError> {
         let root =
-            CstRootNode::parse(original, &self.options()).map_err(|e| self.parse_error(e))?;
-        let mut tree = self.tree(original)?;
+            CstRootNode::parse(source.text(), &self.options()).map_err(|e| self.parse_error(e))?;
+        let mut tree = source.tree().clone();
         for one in edits {
             self.apply_one(&root, &tree, one)?;
             edit::apply_one(&mut tree, one)?;
         }
-        Ok(root.to_string())
+        write_text(output, &root.to_string())
     }
 }
 

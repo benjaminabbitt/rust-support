@@ -94,8 +94,8 @@ pub struct Migrated<T> {
 }
 
 impl<T> Migrated<T> {
-    /// Whether any step ran: whether what is stored is out of date.
-    pub fn changed(&self) -> bool {
+    /// Whether a migration step ran (not whether the value differs).
+    pub fn migrated(&self) -> bool {
         !self.applied.is_empty()
     }
 }

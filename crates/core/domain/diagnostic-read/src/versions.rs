@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tidemark::{MigrateError, Migrated, Obj, Registry, Version};
+use tidemark::{MigrateError, Migrated, Obj, Registry, Version, UNSTAMPED};
 
 /// What turns a JSON value into the object of one version.
 type Loader = fn(Version, &Value) -> Result<Obj, MigrateError>;
@@ -65,11 +65,9 @@ pub(crate) const STAMP: &str = "tidemark";
 /// What a value says of its version.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Stamp {
-    /// A non-negative integer; one too large for a version is the largest,
+    /// A non-negative integer, or [`UNSTAMPED`] where there is no `tidemark`; one too large for a version is the largest,
     /// which no registry reads.
     Version(Version),
-    /// No `tidemark`.
-    None,
     /// A `tidemark` that is not a non-negative integer: what it is.
     Bad(String),
 }
@@ -77,7 +75,7 @@ pub(crate) enum Stamp {
 /// The version `value` is stamped with.
 pub(crate) fn stamp(value: &Value) -> Stamp {
     match value.get(STAMP) {
-        None => Stamp::None,
+        None => Stamp::Version(UNSTAMPED),
         Some(found) => match found.as_u64() {
             Some(n) => Stamp::Version(Version::try_from(n).unwrap_or(Version::MAX)),
             None => Stamp::Bad(kind(found)),

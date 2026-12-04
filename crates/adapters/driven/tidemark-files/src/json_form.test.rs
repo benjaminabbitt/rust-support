@@ -1,5 +1,5 @@
 //! The core's tests' own form: JSON over serde_json, a dev-dependency, so
-//! the tests of `load`, `write_back`, `save` and the comment marker need no
+//! the tests of `load`, `save`, `Layout` and the comment marker need no
 //! format crate (a format crate depends on this one). A line whose first
 //! byte is `#` is a comment, for the marker's tests. It REGENERATES the
 //! JSON after the leading comments on every edit: it claims
@@ -7,12 +7,15 @@
 //! consumers use (`tidemark-json`, ...) are lossless.
 
 use std::any::Any;
+use std::io::{Read, Write};
 use std::ops::Range;
 
 use serde::de::DeserializeOwned;
 
 use crate::comment::{CommentSyntax, Marker};
-use crate::{edit, DocPath, Edit, FilesError, Loader, PreservesLayout, Value, Writer};
+use crate::{
+    edit, read_text, write_text, DocPath, Edit, FilesError, Loader, PreservesLayout, Source, Writer,
+};
 
 /// JSON, pretty, `#` lines comments.
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,21 +49,29 @@ impl Loader for Json {
         "json"
     }
 
-    fn tree(&self, text: &str) -> Result<Value, FilesError> {
-        serde_json::from_str(&uncommented(text)).map_err(|e| FilesError::parse("json", e))
+    fn read(&self, input: &mut dyn Read) -> Result<Source, FilesError> {
+        let text = read_text(input)?;
+        let tree =
+            serde_json::from_str(&uncommented(&text)).map_err(|e| FilesError::parse("json", e))?;
+        Ok(Source::new(text, tree))
     }
 
-    fn read<T: DeserializeOwned + Any>(&self, text: &str) -> Result<T, FilesError> {
-        serde_json::from_str(&uncommented(text)).map_err(|e| FilesError::parse("json", e))
+    fn typed<T: DeserializeOwned + Any>(&self, source: &Source) -> Result<T, FilesError> {
+        serde_json::from_str(&uncommented(source.text())).map_err(|e| FilesError::parse("json", e))
     }
 }
 
 impl Writer for Json {
-    fn apply(&self, original: &str, edits: &[Edit]) -> Result<String, FilesError> {
-        let mut tree = self.tree(original)?;
+    fn apply(
+        &self,
+        source: &Source,
+        edits: &[Edit],
+        output: &mut dyn Write,
+    ) -> Result<(), FilesError> {
+        let mut tree = source.tree().clone();
         edit::apply(&mut tree, edits)?;
         let body = serde_json::to_string_pretty(&tree).map_err(|e| FilesError::parse("json", e))?;
-        Ok(format!("{}{body}\n", head(original)))
+        write_text(output, &format!("{}{body}\n", head(source.text())))
     }
 }
 

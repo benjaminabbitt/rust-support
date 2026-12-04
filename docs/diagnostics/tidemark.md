@@ -26,14 +26,6 @@ the form has no loader for version { $version }
 
 Args: `version`.
 
-## tidemark-no-version
-
-```fluent
-the document has no version under the root key { $key }
-```
-
-Args: `key`.
-
 ## tidemark-not-a-downgrade
 
 ```fluent
