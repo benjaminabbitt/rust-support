@@ -196,6 +196,10 @@ impl Fs for Rooted {
         std::fs::remove_dir_all(self.reroot(path)?)
     }
 
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_dir(self.reroot(path)?)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::rename(self.reroot(from)?, self.reroot(to)?)
     }

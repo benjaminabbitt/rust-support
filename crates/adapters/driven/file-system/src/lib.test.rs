@@ -187,6 +187,7 @@ fn test_what_is_missing_is_not_found(case: &Case) {
     not_found(fs.open(&missing, Open::Read).map(drop), "open read");
     not_found(fs.remove_file(&missing), "remove_file");
     not_found(fs.remove_dir_all(&missing), "remove_dir_all");
+    not_found(fs.remove_dir(&missing), "remove_dir");
     not_found(fs.read_dir(&missing).map(drop), "read_dir");
     not_found(fs.metadata(&missing).map(drop), "metadata");
     not_found(fs.symlink_metadata(&missing).map(drop), "symlink_metadata");
@@ -395,6 +396,35 @@ fn test_remove_dir_all_removes_a_link_and_not_what_it_links_to(case: &Case) {
     case.fs.remove_dir_all(&case.at("doomed")).unwrap();
     assert!(!case.fs.exists(&case.at("doomed")).unwrap());
     assert_eq!(case.fs.read(&inside).unwrap(), b"keep me");
+}
+
+fn test_remove_dir_removes_an_empty_directory(case: &Case) {
+    let dir = case.dir("empty");
+    case.fs.remove_dir(&dir).unwrap();
+    assert!(!case.fs.exists(&dir).unwrap());
+}
+
+fn test_remove_dir_refuses_a_directory_with_a_file_and_leaves_it_whole(case: &Case) {
+    let dir = case.dir("full");
+    let file = case.write("full/file", b"keep me");
+    let e = case.fs.remove_dir(&dir).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DirectoryNotEmpty, "{e}");
+    assert_eq!(case.fs.read(&file).unwrap(), b"keep me");
+    assert_eq!(case.fs.read_dir(&dir).unwrap().len(), 1);
+}
+
+fn test_remove_dir_refuses_a_directory_holding_only_a_directory(case: &Case) {
+    let dir = case.dir("outer");
+    let inner = case.dir("outer/inner");
+    let e = case.fs.remove_dir(&dir).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DirectoryNotEmpty, "{e}");
+    assert!(case.fs.exists(&inner).unwrap());
+}
+
+fn test_remove_dir_resolves_a_relative_path_against_the_working_directory(case: &Case) {
+    let dir = case.dir("rel");
+    case.fs.remove_dir(Path::new("rel")).unwrap();
+    assert!(!case.fs.exists(&dir).unwrap());
 }
 
 fn test_remove_file_removes_a_link_and_not_what_it_links_to(case: &Case) {
@@ -646,6 +676,10 @@ contract!(
     test_create_dir_all_makes_the_parents_and_may_be_repeated,
     test_a_directory_lists_sorted_by_name_each_entry_as_itself,
     test_remove_dir_all_removes_a_link_and_not_what_it_links_to,
+    test_remove_dir_removes_an_empty_directory,
+    test_remove_dir_refuses_a_directory_with_a_file_and_leaves_it_whole,
+    test_remove_dir_refuses_a_directory_holding_only_a_directory,
+    test_remove_dir_resolves_a_relative_path_against_the_working_directory,
     test_remove_file_removes_a_link_and_not_what_it_links_to,
     test_metadata_follows_a_link_and_symlink_metadata_does_not,
     test_metadata_reports_the_length_and_when_it_was_modified,

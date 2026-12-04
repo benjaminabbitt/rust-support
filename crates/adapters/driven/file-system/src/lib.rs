@@ -153,6 +153,12 @@ pub trait Fs: Send + Sync + std::fmt::Debug {
     /// Remove the directory and everything in it, following no link.
     fn remove_dir_all(&self, path: &Path) -> io::Result<()>;
 
+    /// Remove the directory only if it is empty. One with an entry in it is
+    /// `DirectoryNotEmpty` and is left, entries and all: unlike
+    /// [`Fs::remove_dir_all`], a file another process put there since the
+    /// caller last looked is never removed with it.
+    fn remove_dir(&self, path: &Path) -> io::Result<()>;
+
     /// Rename `from` to `to`, replacing a file at `to`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
 
