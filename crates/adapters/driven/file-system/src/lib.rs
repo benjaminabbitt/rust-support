@@ -187,6 +187,16 @@ pub trait Fs: Send + Sync + std::fmt::Debug {
         self.os().sync_dir(&self.real_path(dir)?)
     }
 
+    /// Make what was written through `file` durable (fsync: data and the
+    /// metadata that finds it, such as the length an append grew). `file`
+    /// is a handle [`Fs::open`] made and `path` the caller's name for it;
+    /// a wrapper that watches calls (`Recording`) keeps `path`. Provided
+    /// for every `Fs`, so a wrapper has it without writing it.
+    fn sync_file(&self, file: &File, path: &Path) -> io::Result<()> {
+        let _ = path;
+        file.sync_all()
+    }
+
     /// Set the mode exactly.
     fn set_permissions(&self, path: &Path, mode: Mode) -> io::Result<()>;
 

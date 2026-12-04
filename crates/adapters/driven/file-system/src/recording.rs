@@ -32,6 +32,8 @@ pub enum Call {
         to: PathBuf,
     },
     SyncDir(PathBuf),
+    /// An [`Fs::sync_file`], by the path the handle was opened under.
+    SyncFile(PathBuf),
     SetPermissions(PathBuf),
     SymlinkDir {
         target: PathBuf,
@@ -140,6 +142,11 @@ impl Fs for Recording {
     fn sync_dir(&self, dir: &Path) -> io::Result<()> {
         self.keep(Call::SyncDir(dir.to_path_buf()));
         self.inner.sync_dir(dir)
+    }
+
+    fn sync_file(&self, file: &File, path: &Path) -> io::Result<()> {
+        self.keep(Call::SyncFile(path.to_path_buf()));
+        self.inner.sync_file(file, path)
     }
 
     fn set_permissions(&self, path: &Path, mode: Mode) -> io::Result<()> {
