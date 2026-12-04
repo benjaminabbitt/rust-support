@@ -14,7 +14,7 @@ disallowed-methods = [
   { path = "std::fs::create_dir", reason = "file I/O goes through the file-system seam: Fs::create_dir_all" },
   { path = "std::fs::create_dir_all", reason = "file I/O goes through the file-system seam: Fs::create_dir_all" },
   { path = "std::fs::remove_file", reason = "file I/O goes through the file-system seam: Fs::remove_file" },
-  { path = "std::fs::remove_dir", reason = "file I/O goes through the file-system seam: Fs::remove_dir_all" },
+  { path = "std::fs::remove_dir", reason = "file I/O goes through the file-system seam: Fs::remove_dir" },
   { path = "std::fs::remove_dir_all", reason = "file I/O goes through the file-system seam: Fs::remove_dir_all" },
   { path = "std::fs::rename", reason = "file I/O goes through the file-system seam: Fs::rename" },
   { path = "std::fs::copy", reason = "file I/O goes through the file-system seam: Fs::read and Fs::write_atomic" },

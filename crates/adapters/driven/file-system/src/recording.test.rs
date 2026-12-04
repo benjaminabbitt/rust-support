@@ -46,6 +46,9 @@ fn test_every_call_that_changes_the_disk_is_handed_on_and_kept_in_order() {
     fs.symlink_dir(&dir, &link).unwrap();
     let temp = fs.make_temp_dir(&base, "t").unwrap();
     fs.remove_dir_all(&temp).unwrap();
+    let empty = base.join("empty");
+    fs.create_dir_all(&empty, Mode::DIR).unwrap();
+    fs.remove_dir(&empty).unwrap();
 
     assert_eq!(fs.read(&c).unwrap(), b"one");
     assert!(!fs.exists(&a).unwrap() && !fs.exists(&b).unwrap());
@@ -74,6 +77,8 @@ fn test_every_call_that_changes_the_disk_is_handed_on_and_kept_in_order() {
             },
             Call::MakeTempDir(base.clone()),
             Call::RemoveDirAll(temp.clone()),
+            Call::CreateDirAll(empty.clone()),
+            Call::RemoveDir(empty.clone()),
         ]
     );
 }

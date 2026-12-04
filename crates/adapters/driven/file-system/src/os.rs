@@ -102,6 +102,10 @@ impl Fs for Os {
         std::fs::remove_dir_all(self.at(path)?)
     }
 
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_dir(self.at(path)?)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::rename(self.at(from)?, self.at(to)?)
     }

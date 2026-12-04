@@ -22,6 +22,7 @@ pub enum Call {
     CreateDirAll(PathBuf),
     RemoveFile(PathBuf),
     RemoveDirAll(PathBuf),
+    RemoveDir(PathBuf),
     Rename {
         from: PathBuf,
         to: PathBuf,
@@ -113,6 +114,11 @@ impl Fs for Recording {
     fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
         self.keep(Call::RemoveDirAll(path.to_path_buf()));
         self.inner.remove_dir_all(path)
+    }
+
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        self.keep(Call::RemoveDir(path.to_path_buf()));
+        self.inner.remove_dir(path)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
