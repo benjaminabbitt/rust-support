@@ -25,6 +25,17 @@ fn test_request_stop_sends_nothing_on_windows() {
     assert!(child.wait().unwrap().success());
 }
 
+/// Windows has no signals: no status is of one.
+#[cfg(windows)]
+#[test]
+fn test_exit_signal_is_none_on_windows() {
+    let mut command = Command::new("cmd");
+    command.args(["/C", "exit 3"]);
+    let status = command.spawn().unwrap().wait().unwrap();
+    assert_eq!(status.code(), Some(3));
+    assert_eq!(super::exit_signal(status), None);
+}
+
 #[cfg(unix)]
 mod unix {
     use std::io::{BufRead, BufReader, Read};
@@ -33,9 +44,10 @@ mod unix {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use crate::process::{request_stop, spawn_tree, Tree};
+    use crate::process::{exit_signal, request_stop, spawn_tree, Tree};
 
     const SIGKILL: i32 = 9;
+    const SIGTERM: i32 = 15;
 
     /// How long a test waits for what must be prompt before it calls it a
     /// hang: far longer than a kill takes, far shorter than the 30 seconds
@@ -74,6 +86,41 @@ mod unix {
         let mut rest = Vec::new();
         out.read_to_end(&mut rest).unwrap();
         rest
+    }
+
+    /// A child that does not exit on its own within any test's life: the
+    /// test ends it by a signal.
+    fn waiting_child() -> std::process::Child {
+        Command::new("sleep").arg("30").spawn().unwrap()
+    }
+
+    #[test]
+    fn test_exit_signal_of_a_killed_child_is_sigkill() {
+        let mut child = waiting_child();
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(exit_signal(status), Some(SIGKILL));
+    }
+
+    #[test]
+    fn test_exit_signal_of_a_child_asked_to_stop_is_sigterm() {
+        let mut child = waiting_child();
+        assert!(request_stop(&child));
+        let status = child.wait().unwrap();
+        assert_eq!(exit_signal(status), Some(SIGTERM));
+    }
+
+    #[test]
+    fn test_exit_signal_of_a_child_that_exited_is_none_whatever_its_code() {
+        for code in [0, 3] {
+            let status = Command::new("sh")
+                .arg("-c")
+                .arg(format!("exit {code}"))
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(code));
+            assert_eq!(exit_signal(status), None, "exit {code}");
+        }
     }
 
     #[test]
