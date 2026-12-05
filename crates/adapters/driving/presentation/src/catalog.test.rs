@@ -351,11 +351,8 @@ mod line {
 
     #[test]
     fn test_a_lines_level_is_the_diagnostics_severity() {
-        let warning = busy().with_severity(Severity::Warning);
-        assert_eq!(
-            catalog().line("p", &warning, &DOCS).level,
-            Severity::Warning
-        );
+        let warning = busy().with_severity(Severity::Warn);
+        assert_eq!(catalog().line("p", &warning, &DOCS).level, Severity::Warn);
     }
 
     #[test]
@@ -368,11 +365,11 @@ mod line {
     }
 
     #[test]
-    fn test_a_lines_fix_is_a_help_child_without_a_code() {
+    fn test_a_lines_fix_is_an_info_child_without_a_code() {
         let line = catalog().line("p", &busy(), &DOCS);
         assert_eq!(line.children.len(), 1);
         assert_eq!(line.children[0].message, "close the other /db user");
-        assert_eq!(line.children[0].level, Severity::Help);
+        assert_eq!(line.children[0].level, Severity::Info);
         assert_eq!(line.children[0].code, None);
     }
 
@@ -380,7 +377,7 @@ mod line {
     fn test_related_diagnostics_are_children_before_the_fix() {
         let also = Report::new("demo-also")
             .arg("path", "/x")
-            .with_severity(Severity::Note);
+            .with_severity(Severity::Info);
         let line = catalog().line("p", &busy().with_related(&also), &DOCS);
         let said: Vec<(&str, Severity, Option<&str>)> = line
             .children
@@ -390,8 +387,8 @@ mod line {
         assert_eq!(
             said,
             [
-                ("also /x", Severity::Note, Some("demo-also")),
-                ("close the other /db user", Severity::Help, None),
+                ("also /x", Severity::Info, Some("demo-also")),
+                ("close the other /db user", Severity::Info, None),
             ]
         );
     }
@@ -403,7 +400,7 @@ mod line {
         assert_eq!(child.code.as_deref(), Some("demo-busy"));
         assert_eq!(child.level, Severity::Error);
         assert_eq!(child.children.len(), 1);
-        assert_eq!(child.children[0].level, Severity::Help);
+        assert_eq!(child.children[0].level, Severity::Info);
     }
 
     #[test]
@@ -443,7 +440,7 @@ mod line {
         let line = catalog().line("prog", &busy(), &DOCS);
         assert_eq!(
             line.rendered.as_deref(),
-            Some("prog: error: the store /db is busy\n  help: close the other /db user\n")
+            Some("prog: error: the store /db is busy\n  note: close the other /db user\n")
         );
         let value: Value = serde_json::to_value(&line).unwrap();
         assert_eq!(

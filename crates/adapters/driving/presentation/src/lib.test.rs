@@ -94,9 +94,10 @@ fn dependencies(manifest: &str) -> Vec<&str> {
 // its args, never English. Presentation renders that trait, and depends on no
 // other crate of this workspace but the two pure helpers a line is made of
 // (the hash of its fingerprint, its ids and trace context). Its tests read
-// the lines it writes back with `diagnostic-read` and an application's
-// extension registry (`tidemark`): dev-dependencies, listed below, that no
-// build of the crate links.
+// the lines it writes back with `diagnostic-read`, a dev-dependency that no
+// build of the crate links. `tidemark` is a dependency: it is the family's
+// versioning registry (owner: every version and migration goes through
+// tidemark), and the version a line and an envelope carry is its `Version`.
 #[test]
 fn test_it_depends_on_no_crate_of_this_workspace_but_the_line_s_pure_helpers() {
     let workspace = include_str!("../../../../../Cargo.toml");
@@ -125,6 +126,7 @@ fn test_it_depends_on_no_crate_of_this_workspace_but_the_line_s_pure_helpers() {
     assert!(mine.contains(&"coded-diagnostic"), "{mine:?}");
     assert!(mine.contains(&"fnv-hash"), "{mine:?}");
     assert!(mine.contains(&"occurrence"), "{mine:?}");
+    assert!(mine.contains(&"tidemark"), "{mine:?}");
     let domain: Vec<&&str> = mine.iter().filter(|name| members.contains(name)).collect();
     assert!(
         domain.is_empty(),

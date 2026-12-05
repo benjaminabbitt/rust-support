@@ -1,11 +1,12 @@
 //! What a line's `ext` holds: the keys this crate owns, and an
 //! application's own under its name.
 
+use coded_diagnostic::Severity;
 use occurrence::Trace;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
-use crate::envelope::Args;
+use crate::args::Args;
 use crate::ExtensionRefused;
 
 /// The keys of `ext` this crate owns, which no application's
@@ -145,6 +146,37 @@ impl Ext {
 
 impl Serialize for Ext {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.write(serializer, None)
+    }
+}
+
+/// An `ext` written for a line of `level`: `ext.rustc` then says the rustc
+/// level that severity maps back to.
+pub(crate) struct ExtAt<'a>(pub(crate) &'a Ext, pub(crate) Severity);
+
+impl Serialize for ExtAt<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.write(serializer, Some(self.1))
+    }
+}
+
+/// The rustc level a severity maps back to: rustc has no trace or debug and
+/// an internal compiler error is its word for a defect.
+fn rustc_level(level: Severity) -> &'static str {
+    match level {
+        Severity::Warn => "warning",
+        Severity::Fatal => "error: internal compiler error",
+        Severity::Error => "error",
+        _ => "note",
+    }
+}
+
+impl Ext {
+    fn write<S: Serializer>(
+        &self,
+        serializer: S,
+        level: Option<Severity>,
+    ) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("tidemark", &Ext::TIDEMARK)?;
         map.serialize_entry("args", &self.args)?;
@@ -155,7 +187,7 @@ impl Serialize for Ext {
             map.serialize_entry("url", url)?;
         }
         if let Some(rustc) = &self.rustc {
-            map.serialize_entry("rustc", rustc)?;
+            map.serialize_entry("rustc", &RustcAt(rustc, level))?;
         }
         if let Some(bug) = &self.bug {
             map.serialize_entry("bug", bug)?;
@@ -213,10 +245,26 @@ pub struct Span {
 
 impl Serialize for Rustc {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(3))?;
+        RustcAt(self, None).serialize(serializer)
+    }
+}
+
+/// `rustc`, with the rustc `level` of `level` where the line's is known.
+struct RustcAt<'a>(&'a Rustc, Option<Severity>);
+
+impl Serialize for RustcAt<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Rustc {
+            code_explanation,
+            spans,
+        } = self.0;
+        let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("message_type", "diagnostic")?;
-        map.serialize_entry("code_explanation", &self.code_explanation)?;
-        map.serialize_entry("spans", &self.spans)?;
+        if let Some(level) = self.1 {
+            map.serialize_entry("level", rustc_level(level))?;
+        }
+        map.serialize_entry("code_explanation", code_explanation)?;
+        map.serialize_entry("spans", spans)?;
         map.end()
     }
 }

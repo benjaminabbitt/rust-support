@@ -5,9 +5,9 @@ use serde_json::Value;
 /// A current line, as presentation's writer writes one (compact).
 pub(crate) const CURRENT: &str = concat!(
     r#"{"tidemark":1,"source":"demo","message":"it broke at /db","code":"demo-broke","#,
-    r#""level":"error","tags":[],"children":[{"message":"mend /db","code":null,"#,
-    r#""level":"help","children":[],"rendered":null}],"#,
-    r#""rendered":"demo: error: it broke at /db\n  help: mend /db\n","#,
+    r#""severity_text":"ERROR","tags":[],"children":[{"message":"mend /db","code":null,"#,
+    r#""severity_text":"INFO","children":[],"rendered":null}],"#,
+    r#""rendered":"demo: error: it broke at /db\n  note: mend /db\n","#,
     r#""ext":{"tidemark":1,"args":{"path":"/db"}}}"#
 );
 

@@ -14,7 +14,7 @@
 //! - [`render`] and [`write_json`]: one JSON document per call, fields in a
 //!   fixed order; [`write_json_line`], one line of a JSON Lines stream.
 //! - [`Catalog`]: a diagnostic's message from each crate's embedded
-//!   catalogs, and its JSON [`Envelope`] with nested causes.
+//!   catalogs,.
 //!   [`Catalog::en_us`] takes each crate's `EN_US` ([`Source`]);
 //!   [`Catalog::for_locale`] takes each crate's `LOCALES` ([`Locales`],
 //!   every `locales/<locale>/messages.ftl` it has, from the table its build
@@ -37,6 +37,7 @@
 //!
 //! Output goes to an injected `&mut dyn Write`, never straight to stdout.
 
+mod args;
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
 pub mod english;
@@ -60,7 +61,7 @@ use serde::Serialize;
 
 pub use catalog::{Catalog, Locales, Source};
 pub use entry::{write_entry, write_entry_styled};
-pub use envelope::Envelope;
+pub use envelope::{Envelope, NoValue, Typed};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CatalogError, ExtensionRefused, UnknownFormat, Unrendered, DOCS, EN_US, LOCALES};

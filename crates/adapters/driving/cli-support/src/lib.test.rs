@@ -36,16 +36,6 @@ fn catalog() -> Catalog {
     Catalog::en_us(&[("cli-support-test", FTL)]).expect("a catalog")
 }
 
-fn notices() -> [Note; 2] {
-    [Note("it broke", "mend it"), Note("only words", "")]
-}
-
-fn notices_said(format: Format) -> String {
-    let mut err = Vec::new();
-    say_notices(&notices(), "demo", format, &catalog(), &mut err);
-    String::from_utf8(err).expect("utf-8")
-}
-
 #[test]
 fn test_a_remedy_is_the_code_with_fix_and_the_args() {
     let note = Note("a", "b");
@@ -56,62 +46,8 @@ fn test_a_remedy_is_the_code_with_fix_and_the_args() {
     assert!(fix.to_string().starts_with("note-fix"), "{fix}");
 }
 
-#[test]
-fn test_notices_under_text_are_words_with_their_fix() {
-    assert_eq!(
-        notices_said(Format::Text),
-        "demo: warning: it broke\n  fix: mend it\ndemo: warning: only words\n"
-    );
-}
-
 // A json notice names its code, so a reader can tell one notice from another
 // without matching its words.
-#[test]
-fn test_a_json_notice_carries_its_code() {
-    let said = notices_said(Format::Json);
-    assert_eq!(said.lines().count(), 2, "{said}");
-    for line in said.lines() {
-        assert!(line.contains("\"code\":\"note\""), "{line}");
-    }
-}
-
-#[test]
-fn test_notices_under_json_are_lines_with_a_remedy_when_there_is_one() {
-    assert_eq!(
-        notices_said(Format::Json),
-        "{\"prog\":\"demo\",\"code\":\"note\",\"warning\":\"it broke\",\"remedy\":\"mend it\"}\n{\"prog\":\"demo\",\"code\":\"note\",\"warning\":\"only words\"}\n"
-    );
-}
-
-#[test]
-fn test_a_warning_under_text_is_the_program_and_the_message() {
-    let mut err = Vec::new();
-    say_warning(
-        &Note("it broke", ""),
-        "demo",
-        Format::Text,
-        &catalog(),
-        &mut err,
-    );
-    assert_eq!(String::from_utf8(err).expect("utf-8"), "demo: it broke\n");
-}
-
-#[test]
-fn test_a_warning_under_json_is_the_envelope() {
-    let mut err = Vec::new();
-    say_warning(
-        &Note("it broke", ""),
-        "demo",
-        Format::Json,
-        &catalog(),
-        &mut err,
-    );
-    let json = String::from_utf8(err).expect("utf-8");
-    assert!(json.contains("\"message\": \"it broke\""), "{json}");
-    assert!(json.contains("\"code\": \"note\""), "{json}");
-    assert!(!json.contains("demo:"), "{json}");
-}
-
 fn matches(line: &[&str]) -> clap::ArgMatches {
     Command::new("t")
         .arg(ClapArg::new("on").long("on").action(ArgAction::SetTrue))
@@ -142,17 +78,6 @@ fn test_arguments_not_given_or_not_declared_read_as_empty() {
     assert_eq!(one(&given, "nope"), None);
     assert!(many(&given, "tags").is_empty());
     assert!(many(&given, "nope").is_empty());
-}
-
-#[test]
-fn test_emit_writes_json_or_the_text_by_format() {
-    let mut json = Vec::new();
-    emit(Format::Json, &mut json, &vec![1], |_| panic!("text")).expect("written");
-    let json = String::from_utf8(json).expect("utf-8");
-    assert_eq!(json.replace(char::is_whitespace, ""), "[1]");
-    let mut text = Vec::new();
-    emit(Format::Text, &mut text, &vec![1], |w| w.write_all(b"words")).expect("written");
-    assert_eq!(text, b"words");
 }
 
 #[test]
@@ -197,74 +122,6 @@ impl Diagnostic for Plain {
     }
 }
 
-fn plain_catalog() -> Catalog {
-    Catalog::en_us(&[("cli-support-plain", "plain = { $text }\n")]).expect("a catalog")
-}
-
-#[test]
-fn test_a_notice_without_a_fix_message_says_only_its_warning() {
-    let mut text = Vec::new();
-    say_notices(&[Plain], "prog", Format::Text, &plain_catalog(), &mut text);
-    assert_eq!(
-        String::from_utf8(text).expect("utf-8"),
-        "prog: warning: no \"remedy\" here\n"
-    );
-    let mut json = Vec::new();
-    say_notices(&[Plain], "prog", Format::Json, &plain_catalog(), &mut json);
-    assert_eq!(
-        String::from_utf8(json).expect("utf-8"),
-        "{\"prog\":\"prog\",\"code\":\"plain\",\"warning\":\"no \\\"remedy\\\" here\"}\n"
-    );
-}
-
-#[test]
-fn test_no_notices_say_nothing() {
-    let none: [Note; 0] = [];
-    for format in [Format::Text, Format::Json] {
-        let mut err = Vec::new();
-        say_notices(&none, "prog", format, &catalog(), &mut err);
-        assert!(err.is_empty());
-    }
-}
-
-#[test]
-fn test_the_program_name_is_whatever_the_caller_gives() {
-    let mut err = Vec::new();
-    say_notices(
-        &[Note("w", "r")],
-        "demo",
-        Format::Text,
-        &catalog(),
-        &mut err,
-    );
-    assert_eq!(
-        String::from_utf8(err).expect("utf-8"),
-        "demo: warning: w\n  fix: r\n"
-    );
-    let mut err = Vec::new();
-    say_warning(&Note("w", ""), "demo", Format::Text, &catalog(), &mut err);
-    assert_eq!(String::from_utf8(err).expect("utf-8"), "demo: w\n");
-}
-
-#[test]
-fn test_a_warning_under_json_is_exactly_the_envelope_the_catalog_writes() {
-    let mut err = Vec::new();
-    say_warning(
-        &Note("it broke", ""),
-        "demo",
-        Format::Json,
-        &catalog(),
-        &mut err,
-    );
-    let said = String::from_utf8(err).expect("utf-8");
-    let envelope = catalog().envelope(&Note("it broke", ""));
-    let mut expected = Vec::new();
-    presentation::write_json(&mut expected, &envelope).expect("written");
-    assert_eq!(said.as_bytes(), expected.as_slice());
-    assert!(said.ends_with('\n'), "{said:?}");
-    assert!(said.matches('\n').count() > 1, "pretty printed: {said:?}");
-}
-
 /// A writer that refuses everything: a closed stderr.
 struct Closed;
 
@@ -275,14 +132,6 @@ impl std::io::Write for Closed {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
-    }
-}
-
-#[test]
-fn test_notices_and_warnings_never_fail_on_a_closed_stream() {
-    for format in [Format::Text, Format::Json] {
-        say_notices(&notices(), "p", format, &catalog(), &mut Closed);
-        say_warning(&Note("x", ""), "p", format, &catalog(), &mut Closed);
     }
 }
 
@@ -355,29 +204,6 @@ fn test_one_of_a_repeated_argument_is_its_first_and_many_keeps_the_order() {
     assert_eq!(many(&given, "tag"), ["b", "a"]);
 }
 
-#[derive(serde::Serialize)]
-struct Doc {
-    a: u8,
-}
-
-#[test]
-fn test_emit_json_is_pretty_with_a_newline_and_never_runs_the_text() {
-    let mut out = Vec::new();
-    emit(Format::Json, &mut out, &Doc { a: 1 }, |_| panic!("text")).expect("written");
-    assert_eq!(String::from_utf8(out).expect("utf-8"), "{\n  \"a\": 1\n}\n");
-}
-
-#[test]
-fn test_emit_text_is_whatever_the_text_wrote_and_its_error_passes_through() {
-    let mut out = Vec::new();
-    let err = emit(Format::Text, &mut out, &Doc { a: 1 }, |_| {
-        Err(std::io::Error::other("no"))
-    })
-    .expect_err("passed through");
-    assert_eq!(err.to_string(), "no");
-    assert!(out.is_empty(), "the value is not written in text");
-}
-
 #[test]
 fn test_a_call_with_globals_carries_them_and_keeps_the_other_defaults() {
     let given = matches(&["t"]);
@@ -388,61 +214,6 @@ fn test_a_call_with_globals_carries_them_and_keeps_the_other_defaults() {
     assert_eq!(call.default_format, Format::Json);
     assert_eq!(call.format(), Format::Text);
     assert!(std::ptr::eq(call.matches, &given));
-}
-
-fn reported(format: Format, text: ReportText) -> String {
-    let mut err = Vec::new();
-    report_failure(
-        "demo",
-        format,
-        text,
-        &catalog(),
-        &Note("it broke", ""),
-        &mut err,
-    )
-    .expect("written");
-    String::from_utf8(err).expect("utf-8")
-}
-
-#[test]
-fn test_a_reported_failure_is_prefixed_text_verbatim_text_or_the_envelope() {
-    assert_eq!(
-        reported(Format::Text, ReportText::Prefixed),
-        "demo: it broke\n"
-    );
-    assert_eq!(reported(Format::Text, ReportText::Verbatim), "it broke");
-    for text in [ReportText::Prefixed, ReportText::Verbatim] {
-        let json = reported(Format::Json, text);
-        assert!(json.contains("\"code\": \"note\""), "{json}");
-        assert!(json.contains("\"message\": \"it broke\""), "{json}");
-        assert!(!json.contains("demo:"), "{json}");
-    }
-}
-
-#[test]
-fn test_emit_or_passes_a_written_answer_and_turns_a_failed_write_into_the_fault() {
-    let mut out = Vec::new();
-    emit_or(
-        Format::Json,
-        &mut out,
-        &Doc { a: 1 },
-        |_| panic!("text"),
-        |_| panic!("written"),
-    )
-    .expect("written");
-    assert_eq!(String::from_utf8(out).expect("utf-8"), "{\n  \"a\": 1\n}\n");
-    let failure = emit_or(
-        Format::Text,
-        &mut Vec::new(),
-        &Doc { a: 1 },
-        |_| Err(std::io::Error::other("no")),
-        |e| {
-            assert_eq!(e.to_string(), "no");
-            Failure::new(Note("x", ""), Exit::REFUSED)
-        },
-    )
-    .expect_err("the fault");
-    assert_eq!(failure.exit, Exit::REFUSED);
 }
 
 // ---------------------------------------------------------------- refusals (ruling 73i)
@@ -468,8 +239,9 @@ fn two_refusals() -> Vec<Box<dyn Diagnostic>> {
 
 fn said(failure: &Failure, format: Format) -> String {
     let mut err = Vec::new();
-    failure
-        .say("demo", format, &both_catalog(), &mut err)
+    let catalog = both_catalog();
+    Voice::new("demo", format, &catalog)
+        .say(Said::Failure(failure), &mut err)
         .expect("written");
     String::from_utf8(err).expect("utf-8")
 }
@@ -501,30 +273,30 @@ fn test_refusals_keep_the_order_they_are_added_in() {
 }
 
 fn said_line(failure: &Failure) -> serde_json::Value {
-    let json = said(failure, Format::Json);
-    assert_eq!(json.matches('\n').count(), 1, "one line: {json}");
-    serde_json::from_str(&json).expect("one json document")
+    let catalog = both_catalog();
+    serde_json::to_value(Voice::new("demo", Format::Json, &catalog).line(Said::Failure(failure)))
+        .expect("a line serializes")
 }
 
 #[test]
-fn test_a_failure_without_refusals_is_one_line_with_its_fix_as_a_help_child() {
+fn test_a_failure_without_refusals_is_one_line_with_its_fix_as_an_info_child() {
     let line = said_line(&refused(Vec::new()));
     assert_eq!(line["source"], "demo");
     assert_eq!(line["code"], "note");
-    assert_eq!(line["level"], "error");
+    assert_eq!(line["severity_text"], "ERROR");
     assert_eq!(line["message"], "it broke");
     assert_eq!(line["ext"]["exit"], 49);
     assert_eq!(line["children"].as_array().unwrap().len(), 1);
-    assert_eq!(line["children"][0]["level"], "help");
+    assert_eq!(line["children"][0]["severity_text"], "INFO");
     assert_eq!(line["children"][0]["message"], "mend it");
     assert_eq!(
         said(&refused(Vec::new()), Format::Text),
-        "demo: error: it broke\n  help: mend it\n"
+        "demo: error: it broke\n  note: mend it\n"
     );
 }
 
 #[test]
-fn test_a_failure_without_a_fix_message_has_no_help_child() {
+fn test_a_failure_without_a_fix_message_has_no_info_child() {
     let failure = Failure::new(Plain, Exit::REFUSED);
     assert_eq!(said_line(&failure)["children"], serde_json::json!([]));
     assert_eq!(
@@ -539,14 +311,19 @@ fn test_refusals_under_json_are_children_in_order_each_with_its_own_fix() {
     let children = line["children"].as_array().unwrap();
     let said: Vec<(&str, &str)> = children
         .iter()
-        .map(|c| (c["level"].as_str().unwrap(), c["message"].as_str().unwrap()))
+        .map(|c| {
+            (
+                c["severity_text"].as_str().unwrap(),
+                c["message"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         said,
         [
-            ("help", "mend it"),
-            ("error", "first"),
-            ("error", "no \"remedy\" here")
+            ("INFO", "mend it"),
+            ("ERROR", "first"),
+            ("ERROR", "no \"remedy\" here")
         ]
     );
     assert_eq!(children[1]["code"], "note");
@@ -560,37 +337,18 @@ fn test_refusals_under_text_are_indented_under_the_failure_each_with_its_fix() {
         said(&refused(two_refusals()), Format::Text),
         concat!(
             "demo: error: it broke\n",
-            "  help: mend it\n",
+            "  note: mend it\n",
             "  error: first\n",
-            "    help: do one\n",
+            "    note: do one\n",
             "  error: no \"remedy\" here\n"
         )
     );
 }
 
 #[test]
-fn test_say_failure_takes_the_cause_and_refusals_apart_from_a_failure() {
-    let mut err = Vec::new();
-    say_failure(
-        "prog",
-        Format::Text,
-        &both_catalog(),
-        &Plain,
-        &[Box::new(Note("w", "r")) as Box<dyn Diagnostic>],
-        &mut err,
-    )
-    .expect("written");
-    assert_eq!(
-        String::from_utf8(err).expect("utf-8"),
-        "prog: no \"remedy\" here\nprog: w\n  fix: r\n"
-    );
-}
-
-#[test]
 fn test_saying_a_failure_on_a_closed_stream_is_the_write_error() {
-    for format in [Format::Text, Format::Json] {
-        assert!(refused(two_refusals())
-            .say("demo", format, &both_catalog(), &mut Closed)
-            .is_err());
-    }
+    let catalog = both_catalog();
+    assert!(Voice::new("demo", Format::Text, &catalog)
+        .say(Said::Failure(&refused(two_refusals())), &mut Closed)
+        .is_err());
 }

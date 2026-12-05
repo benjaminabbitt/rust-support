@@ -21,7 +21,7 @@ fn line(message: &str) -> Line {
         children: vec![Child {
             message: "mend it".to_string(),
             code: None,
-            level: Severity::Help,
+            level: Severity::Info,
             children: Vec::new(),
             rendered: None,
         }],
@@ -81,7 +81,7 @@ fn test_a_text_entry_is_its_words_in_one_write_then_flushed() {
     assert_eq!(out.flushes, 1);
     assert_eq!(
         String::from_utf8(out.writes.remove(0)).unwrap(),
-        "demo: error: it broke\n  help: mend it\n"
+        "demo: error: it broke\n  note: mend it\n"
     );
 }
 

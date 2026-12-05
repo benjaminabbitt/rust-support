@@ -1,5 +1,6 @@
-//! The voice: one diagnostic, one entry, in the format asked for, never on
-//! standard output.
+//! The voice: under text a diagnostic is one entry on the error stream;
+//! under a structured format it is collected into the one document the
+//! command prints on standard output.
 
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -40,19 +41,18 @@ fn said_by(voice: &Voice<'_>, said: Said<'_>) -> String {
     String::from_utf8(err).expect("utf-8")
 }
 
+/// The line `said` is, as JSON.
 fn json_line(voice: &Voice<'_>, said: Said<'_>) -> Value {
-    let text = said_by(voice, said);
-    assert_eq!(text.matches('\n').count(), 1, "one line: {text}");
-    serde_json::from_str(&text).expect("one json document")
+    serde_json::to_value(voice.line(said)).expect("a line serializes")
 }
 
 #[test]
-fn test_a_notice_under_text_is_a_warning_with_its_fix_as_help() {
+fn test_a_notice_under_text_is_a_warning_with_its_fix_as_a_note() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Text, &catalog);
     assert_eq!(
         said_by(&voice, Said::Notice(&broke())),
-        "demo: warning: it broke\n  help: mend it\n"
+        "demo: warning: it broke\n  note: mend it\n"
     );
 }
 
@@ -60,12 +60,12 @@ fn test_a_notice_under_text_is_a_warning_with_its_fix_as_help() {
 fn test_a_notice_that_states_a_severity_keeps_it() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Text, &catalog);
-    let note = broke().with_severity(Severity::Note);
+    let note = broke().with_severity(Severity::Info);
     assert_eq!(
         said_by(&voice, Said::Notice(&note)),
-        "demo: note: it broke\n  help: mend it\n"
+        "demo: note: it broke\n  note: mend it\n"
     );
-    let warning = Report::new("demo-plain").with_severity(Severity::Warning);
+    let warning = Report::new("demo-plain").with_severity(Severity::Warn);
     assert_eq!(
         said_by(&voice, Said::Notice(&warning)),
         "demo: warning: nothing to add\n"
@@ -80,7 +80,7 @@ fn test_an_error_keeps_the_severity_the_diagnostic_states() {
         said_by(&voice, Said::Error(&Report::new("demo-plain"))),
         "demo: error: nothing to add\n"
     );
-    let warned = Report::new("demo-plain").with_severity(Severity::Warning);
+    let warned = Report::new("demo-plain").with_severity(Severity::Warn);
     assert_eq!(
         said_by(&voice, Said::Error(&warned)),
         "demo: warning: nothing to add\n"
@@ -88,7 +88,7 @@ fn test_an_error_keeps_the_severity_the_diagnostic_states() {
 }
 
 #[test]
-fn test_under_json_a_notice_is_one_line_at_level_warning() {
+fn test_under_json_a_notice_is_a_line_at_severity_warn() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Json, &catalog);
     let line = json_line(&voice, Said::Notice(&broke()));
@@ -96,8 +96,9 @@ fn test_under_json_a_notice_is_one_line_at_level_warning() {
     assert_eq!(line["source"], "demo");
     assert_eq!(line["code"], "demo-broke");
     assert_eq!(line["message"], "it broke");
-    assert_eq!(line["level"], "warning");
-    assert_eq!(line["children"][0]["level"], "help");
+    assert_eq!(line["severity_text"], "WARN");
+    assert_eq!(line["severity_number"], 13);
+    assert_eq!(line["children"][0]["severity_text"], "INFO");
     assert_eq!(line["children"][0]["message"], "mend it");
     assert_eq!(line["ext"]["tidemark"], 1);
     assert_eq!(line["ext"]["args"], json!({}));
@@ -115,7 +116,7 @@ fn test_rendered_is_the_plain_text_even_when_the_text_form_is_dressed() {
     };
     let voice = Voice::new("demo", Format::Json, &catalog).style(dressed);
     let line = json_line(&voice, Said::Error(&broke()));
-    assert_eq!(line["rendered"], "demo: error: it broke\n  help: mend it\n");
+    assert_eq!(line["rendered"], "demo: error: it broke\n  note: mend it\n");
     let text = said_by(
         &Voice::new("demo", Format::Text, &catalog).style(dressed),
         Said::Error(&broke()),
@@ -157,14 +158,12 @@ impl Write for Recorder {
 }
 
 #[test]
-fn test_an_entry_is_one_write_and_one_flush_in_every_format() {
+fn test_a_text_entry_is_one_write_and_one_flush() {
     let catalog = catalog();
-    for format in [Format::Text, Format::Json] {
-        let voice = Voice::new("demo", format, &catalog);
-        let mut out = Recorder::default();
-        voice.say(Said::Error(&broke()), &mut out).unwrap();
-        assert_eq!((out.writes, out.flushes), (1, 1), "{format:?}");
-    }
+    let voice = Voice::new("demo", Format::Text, &catalog);
+    let mut out = Recorder::default();
+    voice.say(Said::Error(&broke()), &mut out).unwrap();
+    assert_eq!((out.writes, out.flushes), (1, 1));
 }
 
 #[test]
@@ -273,15 +272,20 @@ fn test_a_failure_is_one_line_with_its_exit_and_its_refusals_as_children() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Json, &catalog);
     let line = json_line(&voice, Said::Failure(&failure()));
-    assert_eq!(line["level"], "error");
+    assert_eq!(line["severity_text"], "ERROR");
     assert_eq!(line["ext"]["exit"], 32);
     let children: Vec<(&str, &str)> = line["children"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| (c["level"].as_str().unwrap(), c["message"].as_str().unwrap()))
+        .map(|c| {
+            (
+                c["severity_text"].as_str().unwrap(),
+                c["message"].as_str().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(children, [("help", "mend it"), ("error", "gap in a.rs")]);
+    assert_eq!(children, [("INFO", "mend it"), ("ERROR", "gap in a.rs")]);
     assert_eq!(line["children"][1]["code"], "demo-gap");
     assert_eq!(line["children"][1]["children"][0]["message"], "fill a.rs");
 }
@@ -294,15 +298,15 @@ fn test_a_failure_under_text_is_its_words_with_each_refusal_indented() {
         said_by(&voice, Said::Failure(&failure())),
         concat!(
             "demo: error: it broke\n",
-            "  help: mend it\n",
+            "  note: mend it\n",
             "  error: gap in a.rs\n",
-            "    help: fill a.rs\n"
+            "    note: fill a.rs\n"
         )
     );
 }
 
 #[test]
-fn test_a_bug_is_said_at_the_bug_level_with_its_report() {
+fn test_a_bug_is_said_fatal_and_tagged_bug_with_its_report() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Json, &catalog).bug_info(BugInfo {
         version: "1.2.3".to_string(),
@@ -311,7 +315,8 @@ fn test_a_bug_is_said_at_the_bug_level_with_its_report() {
     });
     let bug = Failure::bug(Report::new("demo-plain"));
     let line = json_line(&voice, Said::Failure(&bug));
-    assert_eq!(line["level"], "bug");
+    assert_eq!(line["severity_text"], "FATAL");
+    assert_eq!(line["tags"], json!(["bug"]));
     assert_eq!(line["ext"]["exit"], 47);
     let report = &line["ext"]["bug"];
     assert_eq!(report["version"], "1.2.3");
@@ -368,9 +373,9 @@ fn test_a_bug_without_info_says_unknown() {
 fn test_an_error_of_severity_bug_has_a_report_without_a_backtrace() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Json, &catalog);
-    let defect = Report::new("demo-plain").with_severity(Severity::Bug);
+    let defect = Report::new("demo-plain").with_severity(Severity::Fatal);
     let line = json_line(&voice, Said::Error(&defect));
-    assert_eq!(line["level"], "bug");
+    assert_eq!(line["severity_text"], "FATAL");
     assert_eq!(line["ext"]["bug"]["backtrace"], "");
 }
 
@@ -398,12 +403,12 @@ fn parse_usage() -> crate::Usage {
 }
 
 #[test]
-fn test_a_usage_error_is_said_as_an_error_with_its_hint_as_help() {
+fn test_a_usage_error_is_said_as_an_error_with_its_hint_as_a_note() {
     let catalog = catalog();
     let voice = Voice::new("demo", Format::Text, &catalog);
     let text = said_by(&voice, Said::Usage(&parse_usage()));
     assert!(
-        text.starts_with("demo: error: unexpected argument '--bogus' found\n  help: Usage: demo"),
+        text.starts_with("demo: error: unexpected argument '--bogus' found\n  note: Usage: demo"),
         "{text}"
     );
 }
@@ -414,7 +419,7 @@ fn test_a_usage_error_under_json_is_one_line_with_the_refused_exit() {
     let voice = Voice::new("demo", Format::Json, &catalog);
     let line = json_line(&voice, Said::Usage(&parse_usage()));
     assert_eq!(line["code"], "cli-support-usage");
-    assert_eq!(line["level"], "error");
+    assert_eq!(line["severity_text"], "ERROR");
     assert_eq!(line["ext"]["exit"], 48);
     assert_eq!(line["message"], "unexpected argument '--bogus' found");
 }
@@ -431,17 +436,183 @@ fn test_a_closed_stream_is_the_write_error() {
         }
     }
     let catalog = catalog();
-    for format in [Format::Text, Format::Json] {
+    let voice = Voice::new("demo", Format::Text, &catalog);
+    assert!(voice.say(Said::Error(&broke()), &mut Closed).is_err());
+}
+
+// ------------------------------------------------- the structured document
+
+#[derive(serde::Serialize)]
+struct Answer {
+    n: u32,
+}
+
+impl presentation::Typed for Answer {
+    const TYPE: &'static str = "demo.cli.v1.Answer";
+}
+
+fn answered(voice: &Voice<'_>) -> (String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Notice(&broke()), &mut err).unwrap();
+    voice
+        .answer(&mut out, &Answer { n: 7 }, |w| w.write_all(b"seven\n"))
+        .unwrap();
+    (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+#[test]
+fn test_under_json_a_notice_joins_the_answer_and_nothing_is_said_on_the_error_stream() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog);
+    let (out, err) = answered(&voice);
+    assert_eq!(err, "");
+    let doc: Value = serde_json::from_str(&out).expect("one document");
+    assert_eq!(doc["tidemark"], 1);
+    assert_eq!(doc["source"], "demo");
+    assert_eq!(doc["type"], "demo.cli.v1.Answer");
+    assert_eq!(doc["value"], json!({"n": 7}));
+    assert_eq!(doc["error"], Value::Null);
+    assert_eq!(doc["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["notes"][0]["code"], "demo-broke");
+    assert_eq!(doc["notes"][0]["severity_text"], "WARN");
+}
+
+#[test]
+fn test_under_text_the_notice_goes_to_the_error_stream_and_the_answer_is_the_words() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Text, &catalog);
+    let (out, err) = answered(&voice);
+    assert_eq!(out, "seven\n");
+    assert_eq!(err, "demo: warning: it broke\n  note: mend it\n");
+}
+
+#[test]
+fn test_an_answer_with_nothing_said_has_empty_notes() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog);
+    let mut out = Vec::new();
+    voice
+        .answer(&mut out, &Answer { n: 1 }, |_| panic!("text"))
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["notes"], json!([]));
+}
+
+#[test]
+fn test_notes_are_said_once_the_next_answer_has_only_what_was_said_since() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog).stream();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    voice.say(Said::Notice(&broke()), &mut err).unwrap();
+    voice
+        .answer(&mut out, &Answer { n: 1 }, |_| panic!())
+        .unwrap();
+    voice
+        .answer(&mut out, &Answer { n: 2 }, |_| panic!())
+        .unwrap();
+    let lines: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "a stream is one envelope a line");
+    assert_eq!(lines[0]["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(lines[1]["notes"], json!([]));
+    assert_eq!(lines[1]["value"], json!({"n": 2}));
+}
+
+#[test]
+fn test_under_json_a_failure_is_the_error_of_a_document_without_a_value() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Notice(&gap()), &mut err).unwrap();
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    assert!(err.is_empty());
+    voice.close(&mut out).unwrap();
+    let doc: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc["value"], Value::Null);
+    assert_eq!(doc["type"], Value::Null);
+    assert_eq!(doc["notes"][0]["code"], "demo-gap");
+    assert_eq!(doc["error"]["code"], "demo-broke");
+    assert_eq!(doc["error"]["severity_text"], "ERROR");
+    assert_eq!(doc["error"]["children"][0]["message"], "mend it");
+    assert_eq!(doc["error"]["ext"]["exit"], 32);
+}
+
+#[test]
+fn test_closing_with_no_failure_says_nothing_and_under_text_either() {
+    let catalog = catalog();
+    for format in [Format::Json, Format::Text] {
         let voice = Voice::new("demo", format, &catalog);
-        assert!(voice.say(Said::Error(&broke()), &mut Closed).is_err());
+        let mut out = Vec::new();
+        voice.close(&mut out).unwrap();
+        assert!(out.is_empty(), "{format:?}");
     }
 }
 
-#[cfg(feature = "yaml")]
 #[test]
-fn test_under_yaml_an_entry_is_one_document() {
+fn test_a_failure_under_text_is_said_on_the_error_stream_and_close_adds_nothing() {
     let catalog = catalog();
-    let voice = Voice::new("demo", Format::Yaml, &catalog);
-    let text = said_by(&voice, Said::Error(&broke()));
-    assert!(text.starts_with("---\n"), "{text}");
+    let voice = Voice::new("demo", Format::Text, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    voice.close(&mut out).unwrap();
+    assert!(out.is_empty());
+    assert!(String::from_utf8(err)
+        .unwrap()
+        .starts_with("demo: error: it broke"));
+}
+
+#[test]
+fn test_a_stream_ends_with_one_line_carrying_the_error() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog).stream();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice
+        .answer(&mut out, &Answer { n: 1 }, |_| panic!())
+        .unwrap();
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    voice.close(&mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines[1]["error"]["code"], "demo-broke");
+    assert_eq!(lines[1]["value"], Value::Null);
+}
+
+// A preview is said as an INFO notice whose code is the program's
+// `<prog>-previewed` and whose arg `apply_command` names what applies it.
+#[test]
+fn test_a_preview_is_an_info_note_with_the_command_that_applies_it() {
+    let catalog = Catalog::en_us(&[
+        crate::EN_US,
+        (
+            "demo",
+            "demo-previewed = nothing changed; run `{ $apply_command }` to apply it\n",
+        ),
+    ])
+    .unwrap();
+    let voice = Voice::new("demo", Format::Json, &catalog);
+    let preview = Report::new("demo-previewed")
+        .with_severity(Severity::Info)
+        .arg("apply_command", "demo do --yes");
+    let mut err = Vec::new();
+    let mut out = Vec::new();
+    voice.say(Said::Notice(&preview), &mut err).unwrap();
+    voice
+        .answer(&mut out, &Answer { n: 1 }, |_| panic!())
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&out).unwrap();
+    let note = &doc["notes"][0];
+    assert_eq!(note["code"], "demo-previewed");
+    assert_eq!(note["severity_text"], "INFO");
+    assert_eq!(note["ext"]["args"]["apply_command"], "demo do --yes");
 }

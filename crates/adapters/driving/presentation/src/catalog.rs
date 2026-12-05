@@ -11,9 +11,7 @@ use unic_langid::LanguageIdentifier;
 
 use crate::ext::Ext;
 use crate::line::{Child, Line};
-use crate::{
-    envelope, locale, CatalogError, Envelope, Fingerprint, FixOf, Unrendered, EN_US, LOCALES,
-};
+use crate::{args, locale, CatalogError, Fingerprint, FixOf, Unrendered, EN_US, LOCALES};
 
 /// A crate's catalog: its name and its text, embedded (its
 /// `locales/<locale>/messages.ftl` under its name:
@@ -120,12 +118,6 @@ impl Catalog {
         self.render(d).unwrap_or_else(|_| keyed(d))
     }
 
-    /// `d` as JSON: its code, args and message, a nested cause an envelope
-    /// in its turn.
-    pub fn envelope(&self, d: &dyn Diagnostic) -> Envelope {
-        Envelope::of(self, d)
-    }
-
     /// The remedy of `d`: the message of its `<code>-fix` id, where the
     /// catalog has one that says something.
     pub fn fix(&self, d: &dyn Diagnostic) -> Option<String> {
@@ -139,7 +131,7 @@ impl Catalog {
     /// diagnostics and its fix as children. The line has no id, trace or
     /// exit: the voice that says it adds them.
     pub fn line(&self, source: &str, d: &dyn Diagnostic, docs: &[(&str, Docs)]) -> Line {
-        let mut ext = Ext::of(envelope::args_of(self, d));
+        let mut ext = Ext::of(args::args_of(self, d));
         if let Some(url) = coded_diagnostic::url_for(docs, d) {
             ext = ext.with_url(url);
         }
@@ -170,13 +162,13 @@ impl Catalog {
         }
     }
 
-    /// What goes under `d`: its related diagnostics, then its fix as a
-    /// `help`.
+    /// What goes under `d`: its related diagnostics, then its fix as an
+    /// `INFO` child.
     fn children_of(&self, d: &dyn Diagnostic) -> Vec<Child> {
         let fix = self.fix(d).map(|message| Child {
             message,
             code: None,
-            level: Severity::Help,
+            level: Severity::Info,
             children: Vec::new(),
             rendered: None,
         });
