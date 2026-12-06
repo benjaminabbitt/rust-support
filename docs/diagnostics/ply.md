@@ -42,6 +42,14 @@ the path { $path } has a # with no name after it at byte { $at }: a virtual segm
 
 Args: `at`, `path`.
 
+## ply-overlay-registered-later
+
+```fluent
+the stack of the overlay { $overlay } names #{ $named }, registered after it (or it): a stack reads only the overlays registered before it
+```
+
+Args: `named`, `overlay`.
+
 ## ply-unregistered-overlay
 
 ```fluent

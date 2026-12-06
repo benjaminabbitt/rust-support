@@ -96,3 +96,37 @@ fn the_built_in_used_cannot_be_registered_again() {
     );
     assert_eq!(err.code(), code!("duplicate-overlay"));
 }
+
+#[test]
+fn a_stack_naming_an_overlay_registered_after_it_is_refused_by_code() {
+    let err = refused(
+        Graph::builder()
+            .layer("only", empty())
+            .overlay(ENV)
+            .at(path!("agents.*"))
+            .stack([path!("#engine.env")])
+            .overlay(ENGINE)
+            .at(path!("agents.*"))
+            .base_from_key(path!("engine"), path!("engines")),
+    );
+    assert_eq!(err.code(), code!("overlay-registered-later"));
+    assert_eq!(
+        err,
+        PlyError::OverlayRegisteredLater {
+            overlay: "env".into(),
+            named: "engine".into()
+        }
+    );
+}
+
+#[test]
+fn a_stack_naming_its_own_overlay_is_refused_by_the_same_code() {
+    let err = refused(
+        Graph::builder()
+            .layer("only", empty())
+            .overlay(ENV)
+            .at(path!("agents.*"))
+            .stack([path!("#env.k")]),
+    );
+    assert_eq!(err.code(), code!("overlay-registered-later"));
+}

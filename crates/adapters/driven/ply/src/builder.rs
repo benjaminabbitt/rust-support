@@ -87,7 +87,9 @@ impl GraphBuilder {
     /// node [`OverlayBuilder::at`] places it at. The built-in
     /// [`USED`](crate::USED) is never registered. Overlays are computed in
     /// the order they are registered, so a stack may read the overlays
-    /// registered before its own, and not those after.
+    /// registered before its own; one naming a later overlay, or its own, is
+    /// refused at [`GraphBuilder::build`] (order-independent resolution was not chosen: it
+    /// needs a cycle check this order gets for free).
     pub fn overlay(self, overlay: Overlay) -> OverlayBuilder {
         OverlayBuilder {
             builder: self,
@@ -100,6 +102,8 @@ impl GraphBuilder {
     /// # Errors
     /// [`PlyError::UnregisteredOverlay`] for a stack path that names an
     /// overlay no one registered (and is not `#used`);
+    /// [`PlyError::OverlayRegisteredLater`] for a stack path that names an
+    /// overlay registered after the stack's own, or its own;
     /// [`PlyError::DuplicateOverlay`] for an overlay registered twice
     /// (or `used`, which is built in);
     /// [`PlyError::BadAt`] for an `at` with a segment that is neither a
@@ -145,7 +149,7 @@ impl GraphBuilder {
             }
             seen.push(name);
         }
-        for def in &self.defs {
+        for (at, def) in self.defs.iter().enumerate() {
             if let Some(bad) = def
                 .at
                 .segments()
@@ -166,6 +170,15 @@ impl GraphBuilder {
                     match segment {
                         Segment::Virtual(named) if !seen.contains(&named.as_str()) => {
                             return Err(PlyError::UnregisteredOverlay {
+                                overlay: def.overlay.name().to_string(),
+                                named: named.clone(),
+                            });
+                        }
+                        Segment::Virtual(named)
+                            if !crate::USED.name().eq(named)
+                                && !self.defs[..at].iter().any(|d| d.overlay.name() == named) =>
+                        {
+                            return Err(PlyError::OverlayRegisteredLater {
                                 overlay: def.overlay.name().to_string(),
                                 named: named.clone(),
                             });

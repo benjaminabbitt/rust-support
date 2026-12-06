@@ -11,6 +11,10 @@ pub enum PlyError {
     /// A stack path names `#named`, and no registered overlay (nor the
     /// built-in `#used`) has that name.
     UnregisteredOverlay { overlay: String, named: String },
+    /// A stack path names `#named`, an overlay registered after the stack's
+    /// own, or the stack's own: overlays are computed in the order they are
+    /// registered, so a stack reads only those before it.
+    OverlayRegisteredLater { overlay: String, named: String },
     /// Two registrations of the same overlay.
     DuplicateOverlay { overlay: String },
     /// An overlay placed at a path with a segment other than a key or the
@@ -46,6 +50,7 @@ impl Diagnostic for PlyError {
         match self {
             Self::UnregisteredOverlay { .. } => code!("unregistered-overlay"),
             Self::DuplicateOverlay { .. } => code!("duplicate-overlay"),
+            Self::OverlayRegisteredLater { .. } => code!("overlay-registered-later"),
             Self::BadAt { .. } => code!("bad-at"),
             Self::DecodeFailed { .. } => code!("decode-failed"),
             Self::BadPath { .. } => code!("bad-path"),
@@ -55,7 +60,8 @@ impl Diagnostic for PlyError {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            Self::UnregisteredOverlay { overlay, named } => {
+            Self::UnregisteredOverlay { overlay, named }
+            | Self::OverlayRegisteredLater { overlay, named } => {
                 vec![
                     ("overlay", overlay.as_str().into()),
                     ("named", named.as_str().into()),
@@ -108,6 +114,10 @@ pub const DOCS: (&str, coded_diagnostic::Docs) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(PlyError::UnregisteredOverlay {
+            overlay: "env".into(),
+            named: "engine".into(),
+        }),
+        Box::new(PlyError::OverlayRegisteredLater {
             overlay: "env".into(),
             named: "engine".into(),
         }),

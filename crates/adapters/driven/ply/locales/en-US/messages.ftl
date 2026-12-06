@@ -8,3 +8,4 @@ bad-at = the overlay { $overlay } is placed at { $at }, which has { $segment }: 
 decode-failed = the node at { $path } does not decode as the type asked for: { $reason }
 bad-path = the path { $path } is not one at byte { $at }: { $cause }
 empty-virtual = the path { $path } has a # with no name after it at byte { $at }: a virtual segment is #name, and a key that starts with # is written quoted
+overlay-registered-later = the stack of the overlay { $overlay } names #{ $named }, registered after it (or it): a stack reads only the overlays registered before it
