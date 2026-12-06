@@ -42,7 +42,7 @@
 //!   `_` of a name is a separator, trust rules (they are a [`LayerFilter`]
 //!   the caller supplies), and any file I/O.
 
-use std::path::{Path as FsPath, PathBuf};
+use std::path::{Component, Path as FsPath, PathBuf};
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 use process_env::EnvSnapshot;
@@ -461,7 +461,10 @@ pub struct IntakeLayer {
 /// let sets = ["name=from flag".to_string()];
 /// let taken = intake(Sources {
 ///     defaults: None,
-///     files: vec![FileLayer::optional(HOME, Some(home)), FileLayer::optional("project", None)],
+///     files: vec![
+///         FileLayer::optional(HOME, os::fixture("/home/u/.demo/config.yaml"), Some(home)),
+///         FileLayer::optional("project", os::fixture("/work/.demo/config.yaml"), None),
+///     ],
 ///     env: &env,
 ///     env_rules: EnvRules { prefix: "DEMO_CONFIG__", only: None, rename: None },
 ///     config_set: &sets,
@@ -595,8 +598,42 @@ impl Stack {
 /// changes here and nowhere else. Every origin and every error that names a
 /// file layer goes through it, once per intake, over all its absolute file
 /// paths together. The result is in the order of `paths`.
+///
+/// Each file is shown from where the files diverge: the longest run of
+/// DIRECTORIES they share, by whole path components and never by characters,
+/// is left off (`/h/foo/bar/baz` and `/h/foo/biz/baz` are `bar/baz` and
+/// `biz/baz`; two files of one directory are their file names). With one
+/// file, or with nothing in common but the root (or a drive), a file is
+/// shown by its full absolute path.
 fn render_files(paths: &[&FsPath]) -> Vec<String> {
-    paths.iter().map(|p| p.display().to_string()).collect()
+    let full = || paths.iter().map(|p| p.display().to_string()).collect();
+    if paths.len() < 2 {
+        return full();
+    }
+    let dirs: Vec<Vec<Component<'_>>> = paths
+        .iter()
+        .map(|p| p.parent().unwrap_or(p).components().collect())
+        .collect();
+    let first = &dirs[0];
+    let shared = (0..first.len())
+        .take_while(|&i| dirs.iter().all(|dir| dir.get(i) == Some(&first[i])))
+        .count();
+    if !first[..shared]
+        .iter()
+        .any(|part| matches!(part, Component::Normal(_)))
+    {
+        return full();
+    }
+    paths
+        .iter()
+        .map(|p| {
+            p.components()
+                .skip(shared)
+                .collect::<PathBuf>()
+                .display()
+                .to_string()
+        })
+        .collect()
 }
 
 /// The layers merged as the graph merges them, as one tree: what a name is
