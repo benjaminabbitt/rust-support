@@ -441,6 +441,9 @@ pub struct IntakeLayer {
     /// What [`Graph::layer_name`](crate::Graph::layer_name) says of it: the
     /// plain role, or for a file the rendered path.
     pub shown: String,
+    /// The file's full absolute path, as given: what to open. `None` for a
+    /// layer that is no file.
+    pub path: Option<PathBuf>,
 }
 
 /// The graph's layers in precedence order: defaults, the files (each through
@@ -482,44 +485,23 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
         filter,
     } = sources;
     let mut errors = Vec::new();
-    let mut layers: Vec<(String, Value)> = Vec::new();
+    let mut stack = Stack::default();
     if let Some(defaults) = defaults {
-        layers.push((DEFAULT.to_string(), defaults));
+        stack.add(DEFAULT, DEFAULT.to_string(), None, defaults);
     }
-    for file in files {
-        let path = render_file(&file.path);
-        let Some(mut tree) = file.tree else {
-            if file.required {
-                errors.push(IntakeError::RequiredLayerMissing {
-                    layer: file.role,
-                    path,
-                });
-            }
-            continue;
-        };
-        let taken = [DEFAULT, ENV, CONFIG_SET].contains(&file.role.as_str())
-            || layers.iter().any(|(name, _)| *name == file.role);
-        if taken {
-            errors.push(IntakeError::DuplicateLayer {
-                layer: file.role,
-                path,
-            });
-            continue;
-        }
-        filter(&file.role, &mut tree);
-        layers.push((file.role, tree));
-    }
-    let below = merged(&layers);
+    stack.add_files(files, filter, &mut errors);
+    let below = merged(&stack.layers);
     let from_env = env_layer(env, &env_rules, &below, coerce);
     let from_flags = overrides_layer(config_set, coerce);
     errors.extend(from_env.errors);
     errors.extend(from_flags.errors);
     for (name, read) in [(ENV, from_env.value), (CONFIG_SET, from_flags.value)] {
         if matches!(&read, Value::Map(entries) if !entries.is_empty()) {
-            layers.push((name.to_string(), read));
+            stack.add(name, name.to_string(), None, read);
         }
     }
-    let builder = layers
+    let builder = stack
+        .layers
         .into_iter()
         .fold(Graph::builder(), |builder, (name, tree)| {
             builder.layer(name, tree)
@@ -527,15 +509,94 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
     Intaken {
         builder,
         errors,
-        layers: Vec::new(),
+        layers: stack.table,
     }
 }
 
-/// How a file layer is shown to a person: THE one place, so the format
+/// The layers as they are added: by the name the graph is to show, and the
+/// table that says each one's role.
+#[derive(Default)]
+struct Stack {
+    layers: Vec<(String, Value)>,
+    table: Vec<IntakeLayer>,
+}
+
+impl Stack {
+    fn add(&mut self, role: &str, shown: String, path: Option<PathBuf>, tree: Value) {
+        self.table.push(IntakeLayer {
+            role: role.to_string(),
+            shown: shown.clone(),
+            path,
+        });
+        self.layers.push((shown, tree));
+    }
+
+    /// The file layers, each through the filter, or refused.
+    fn add_files(
+        &mut self,
+        files: Vec<FileLayer>,
+        filter: &mut LayerFilter<'_>,
+        errors: &mut Vec<IntakeError>,
+    ) {
+        // Every file of the intake is shown against all the others, the ones
+        // that are absent and the ones refused included, so an error and an
+        // origin name a file alike.
+        let absolute: Vec<&FsPath> = files
+            .iter()
+            .map(|f| f.path.as_path())
+            .filter(|p| p.is_absolute())
+            .collect();
+        let mut rendered = render_files(&absolute).into_iter();
+        let shown: Vec<String> = files
+            .iter()
+            .map(|f| {
+                if f.path.is_absolute() {
+                    rendered.next().unwrap_or_default()
+                } else {
+                    f.path.display().to_string()
+                }
+            })
+            .collect();
+        let mut roles: Vec<String> = Vec::new();
+        for (file, path) in files.into_iter().zip(shown) {
+            if !file.path.is_absolute() {
+                errors.push(IntakeError::LayerPathNotAbsolute {
+                    layer: file.role,
+                    path,
+                });
+                continue;
+            }
+            let Some(mut tree) = file.tree else {
+                if file.required {
+                    errors.push(IntakeError::RequiredLayerMissing {
+                        layer: file.role,
+                        path,
+                    });
+                }
+                continue;
+            };
+            let taken = [DEFAULT, ENV, CONFIG_SET].contains(&file.role.as_str())
+                || roles.contains(&file.role);
+            if taken {
+                errors.push(IntakeError::DuplicateLayer {
+                    layer: file.role,
+                    path,
+                });
+                continue;
+            }
+            filter(&file.role, &mut tree);
+            self.add(&file.role, path, Some(file.path.clone()), tree);
+            roles.push(file.role);
+        }
+    }
+}
+
+/// How the file layers are shown to a person: THE one place, so the format
 /// changes here and nowhere else. Every origin and every error that names a
-/// file layer goes through it.
-fn render_file(path: &FsPath) -> String {
-    path.display().to_string()
+/// file layer goes through it, once per intake, over all its absolute file
+/// paths together. The result is in the order of `paths`.
+fn render_files(paths: &[&FsPath]) -> Vec<String> {
+    paths.iter().map(|p| p.display().to_string()).collect()
 }
 
 /// The layers merged as the graph merges them, as one tree: what a name is

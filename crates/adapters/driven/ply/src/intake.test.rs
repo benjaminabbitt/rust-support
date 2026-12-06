@@ -34,9 +34,47 @@ fn file(role: &str) -> std::path::PathBuf {
     os::fixture(&format!("/work/{role}/config.yaml"))
 }
 
-/// What a person is shown of that file's layer: its full absolute path.
+/// What a person is shown of a file's layer when it is the only file layer:
+/// its full absolute path.
 fn shown(role: &str) -> String {
     file(role).display().to_string()
+}
+
+/// A relative path of these components, as the host writes it.
+fn rel(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .collect::<std::path::PathBuf>()
+        .display()
+        .to_string()
+}
+
+/// What a person is shown of the file of `role` when it and others under
+/// `/work` are file layers: the part from where they diverge.
+fn trimmed(role: &str) -> String {
+    rel(&[role, "config.yaml"])
+}
+
+/// What each of these files (absolute, in the unix way) is shown as when
+/// they are the file layers of one intake.
+fn shown_together(paths: &[&str]) -> Vec<String> {
+    let files = paths
+        .iter()
+        .enumerate()
+        .map(|(i, p)| FileLayer::optional(format!("r{i}"), os::fixture(p), Some(yaml("a: 1\n"))))
+        .collect();
+    let env = EnvSnapshot::of::<&str, &str>([]);
+    let taken = intake(Sources {
+        defaults: None,
+        files,
+        env: &env,
+        env_rules: rules(),
+        config_set: &[],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    });
+    assert_eq!(taken.errors, []);
+    taken.layers.into_iter().map(|l| l.shown).collect()
 }
 
 fn rules() -> EnvRules<'static> {
@@ -163,8 +201,8 @@ fn test_every_layer_has_its_standard_name_in_a_leafs_origin() {
         ["d", "h", "p", "q", "r"].map(origin),
         [
             "default".to_string(),
-            shown(HOME),
-            shown(PROJECT),
+            trimmed(HOME),
+            trimmed(PROJECT),
             "env".to_string(),
             "--config-set".to_string()
         ]
@@ -205,7 +243,7 @@ fn test_an_absent_optional_file_is_no_layer_and_no_error() {
     ));
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
-    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
+    assert_eq!(at(&graph, "a").unwrap().1, trimmed(PROJECT));
 }
 
 #[test]
@@ -238,7 +276,7 @@ fn test_a_present_required_file_is_a_layer_under_its_name() {
     assert_eq!(errors, []);
     assert_eq!(
         at(&graph, "a"),
-        Some((text("explicit"), shown("explicit.yaml")))
+        Some((text("explicit"), trimmed("explicit.yaml")))
     );
 }
 
@@ -289,11 +327,11 @@ fn test_the_filter_drops_a_key_of_the_project_layer_and_only_of_it() {
     assert_eq!(dropped, ["engines.claude.command"]);
     assert_eq!(
         at(&graph, "engines.claude.command"),
-        Some((text("/home/bin/claude"), shown(HOME)))
+        Some((text("/home/bin/claude"), trimmed(HOME)))
     );
     assert_eq!(
         at(&graph, "engines.claude.model"),
-        Some((text("opus"), shown(PROJECT)))
+        Some((text("opus"), trimmed(PROJECT)))
     );
 }
 
@@ -775,8 +813,8 @@ fn test_the_layers_table_maps_each_role_to_what_the_graph_shows_lowest_first() {
         table,
         [
             ("default", "default"),
-            (HOME, shown(HOME).as_str()),
-            (PROJECT, shown(PROJECT).as_str()),
+            (HOME, trimmed(HOME).as_str()),
+            (PROJECT, trimmed(PROJECT).as_str()),
             ("env", "env"),
             ("--config-set", "--config-set"),
         ]
@@ -859,10 +897,10 @@ fn test_two_files_of_one_role_are_refused_naming_the_second_files_path() {
         errors,
         [IntakeError::DuplicateLayer {
             layer: PROJECT.into(),
-            path: shown("other")
+            path: trimmed("other")
         }]
     );
-    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
+    assert_eq!(at(&graph, "a").unwrap().1, trimmed(PROJECT));
 }
 
 #[test]
@@ -899,6 +937,127 @@ fn test_a_file_with_a_relative_path_is_refused_and_not_added() {
     assert_eq!(at(&graph, "a"), None);
 }
 
+// ---------------------------------------------------------------- how file layers are shown together
+
+#[test]
+fn test_a_single_file_layer_is_shown_by_its_full_absolute_path() {
+    let one = shown_together(&["/home/u/foo/bar/baz.yaml"]);
+    assert_eq!(
+        one,
+        [os::fixture("/home/u/foo/bar/baz.yaml")
+            .display()
+            .to_string()]
+    );
+}
+
+#[test]
+fn test_files_are_shown_from_where_they_diverge() {
+    assert_eq!(
+        shown_together(&["/home/u/foo/bar/baz", "/home/u/foo/biz/baz"]),
+        [rel(&["bar", "baz"]), rel(&["biz", "baz"])]
+    );
+}
+
+#[test]
+fn test_two_files_in_one_directory_are_shown_by_their_file_names() {
+    assert_eq!(
+        shown_together(&["/work/d/home.yaml", "/work/d/project.yaml"]),
+        ["home.yaml", "project.yaml"]
+    );
+}
+
+#[test]
+fn test_files_that_share_nothing_but_the_root_are_shown_in_full() {
+    let together = shown_together(&["/a/x.yaml", "/b/y.yaml"]);
+    assert_eq!(
+        together,
+        [
+            os::fixture("/a/x.yaml").display().to_string(),
+            os::fixture("/b/y.yaml").display().to_string()
+        ]
+    );
+}
+
+#[test]
+fn test_the_common_prefix_is_by_whole_directories_never_by_characters() {
+    assert_eq!(
+        shown_together(&["/work/config-a/x.yaml", "/work/config-b/x.yaml"]),
+        [rel(&["config-a", "x.yaml"]), rel(&["config-b", "x.yaml"])]
+    );
+}
+
+#[test]
+fn test_a_file_in_a_parent_directory_of_another_is_shown_from_that_directory() {
+    assert_eq!(
+        shown_together(&["/work/p/config.yaml", "/work/p/sub/config.yaml"]),
+        ["config.yaml".to_string(), rel(&["sub", "config.yaml"])]
+    );
+}
+
+#[test]
+fn test_the_layers_that_are_no_files_do_not_take_part_in_the_trim() {
+    let mut c = case().project("p: 1\n");
+    c.defaults = Some(yaml("d: 1\n"));
+    let (graph, _) = c.var("E", "1").set("f=1").run();
+    assert_eq!(at(&graph, "p").unwrap().1, shown(PROJECT));
+}
+
+#[test]
+fn test_a_decode_error_trims_against_all_the_layers_not_its_own() {
+    #[derive(serde::Deserialize, Debug)]
+    struct Shape {
+        #[allow(dead_code)]
+        count: u32,
+    }
+    let mut c = case().project("count: many\n");
+    c.files.insert(
+        0,
+        FileLayer::optional(HOME, file(HOME), Some(yaml("other: 1\n"))),
+    );
+    let (graph, errors) = c.run();
+    assert_eq!(errors, []);
+    let err = graph
+        .get(&Path::root())
+        .unwrap()
+        .decode::<Shape>()
+        .unwrap_err();
+    match err {
+        crate::PlyError::DecodeFailed { layer, .. } => assert_eq!(layer, trimmed(PROJECT)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn test_an_error_and_an_origin_name_a_file_alike_and_the_full_path_stays_on_the_layer() {
+    let mut c = case();
+    c.files
+        .push(FileLayer::required("explicit", file("explicit"), None));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file(PROJECT),
+        Some(yaml("a: 1\n")),
+    ));
+    let env = EnvSnapshot::of::<&str, &str>([]);
+    let taken = intake(Sources {
+        defaults: None,
+        files: c.files,
+        env: &env,
+        env_rules: rules(),
+        config_set: &[],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    });
+    assert_eq!(
+        taken.errors,
+        [IntakeError::RequiredLayerMissing {
+            layer: "explicit".into(),
+            path: trimmed("explicit")
+        }]
+    );
+    assert_eq!(taken.layers[0].shown, trimmed(PROJECT));
+    assert_eq!(taken.layers[0].path, Some(file(PROJECT)));
+}
+
 // ---------------------------------------------------------------- layer-name collisions
 
 #[test]
@@ -914,7 +1073,7 @@ fn test_two_files_of_one_name_are_refused_and_the_later_is_not_added() {
         errors,
         [IntakeError::DuplicateLayer {
             layer: "project".into(),
-            path: shown(PROJECT)
+            path: "config.yaml".into()
         }]
     );
     assert_eq!(value_at(&graph, "a"), Some(text("first")));
@@ -956,7 +1115,7 @@ fn test_an_absent_file_does_not_take_its_name() {
     ));
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
-    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
+    assert_eq!(at(&graph, "a").unwrap().1, "config.yaml");
 }
 
 // The doc example of `intake`, which the gate's runner does not run as a
