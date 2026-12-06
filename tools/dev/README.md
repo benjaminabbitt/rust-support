@@ -1,8 +1,9 @@
 # dev: cross-project dependency automation
 
 A `just` module (just >= 1.40, `mod?`) for separate repositories that depend
-on each other by git pin: it keeps the committed pins full hashes, moves them
-to the sibling checkouts' HEADs, and pushes the repositories in order. Python 3 (`-I`, stdlib
+on each other by git pin: it checks the committed pins are full hashes that agree and are on their
+remotes, and pushes the repositories in order. Moving the pins to the sibling
+checkouts' HEADs is `cargo local-pins repin`'s job (a separate tool). Python 3 (`-I`, stdlib
 only, `tomllib`), one file of logic (`dev.py`), no repository-specific names:
 what is specific to a repository is its `pins.toml`, and what is specific to a
 machine is the registry. Ctxloom, taskloom and Cherenkov use it; so can any
@@ -52,7 +53,6 @@ version is the repository's, and `VERSION` says which).
 
 | recipe | what it does |
 |---|---|
-| `dev::repin [--dep NAME] [--dry-run] [--no-fetch] [--no-lock]` | every pin of a registered dependency (Cargo.toml revs, `pins.toml` sites) becomes that checkout's HEAD full hash; `cargo update -p` only for crates whose pin changed |
 | `dev::pins-check` | pre-commit: no `[patch]`/`[replace]`, no path dependency outside the repository, no tracked `.cargo/config.toml` with `[patch]`/`[replace]`/`paths`, no tracked `.cargo/local-pins.toml`; every git dependency a full 40-hex `rev` (no branch/tag); Cargo.lock holds each pin from git (catches a lock rewritten by a local-pins patch); `pins.toml` sites agree with Cargo.toml |
 | `dev::pins-reachable [--no-fetch]` | pre-push: every pinned hash (Cargo.toml, Cargo.lock, submodule pointers) is on its dependency's remote default branch, else `push <dep> first (or run just land)` |
 | `dev::land [REPO...] [--go] [--no-fetch] [--keep-going]` | push order across repositories (dependencies first) from their pins and the registry; a dry run unless `--go` |
@@ -107,12 +107,6 @@ is absent).
 
 ## Behaviour on failure
 
-* `repin`: refuses (writes nothing) when a dependency checkout is dirty,
-  detached, or diverged from its remote default branch; warns when its HEAD is
-  not pushed yet (normal while developing; `land` enforces order). Runs cargo
-  with `CARGO_NET_GIT_FETCH_WITH_CLI=true` and `GIT_CONFIG_*`
-  `url.<checkout>.insteadOf` for the repinned dependencies so unpushed commits
-  resolve.
 * `pins-check`: lists every finding, exit 1.
 * `pins-reachable`: lists every unreachable pin, exit 1.
 * `land`: stops at the first failure (dirty tree, not a fast-forward, a pin that

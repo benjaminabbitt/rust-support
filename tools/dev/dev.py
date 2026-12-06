@@ -12,8 +12,6 @@ this file), or directly:
 
 Commands (the module's recipes are `dev::<command>`):
 
-    repin [--dep NAME] [--dry-run] [--no-fetch] [--no-lock]
-                      move every pin of a registered dependency to its checkout's HEAD
     pins-check        pre-commit: nothing path-based (no tracked .cargo/local-pins.toml),
                       full-hash pins, sites agree
     pins-reachable [--no-fetch]
@@ -419,181 +417,6 @@ def site_files(project, site):
     return [h for h in hits if os.path.isfile(h)]
 
 
-# ---- repin ------------------------------------------------------------------
-
-def dep_state(ctx, path, url, fetch):
-    """(head, problems, warnings) of a dependency checkout."""
-    problems, warns = [], []
-    h = head(path)
-    if gout(path, "status", "--porcelain", "-uno"):
-        problems.append("dirty (uncommitted changes to tracked files)")
-    if git(path, "symbolic-ref", "-q", "HEAD").returncode != 0:
-        problems.append("detached HEAD (check out its branch)")
-    try:
-        remote, _, branch = ctx.remote_info(path, ctx.lookup(url) if url else None)
-    except Fail as e:
-        warns.append(f"{e}; cannot tell whether {h[:8]} is pushed")
-        return h, problems, warns
-    if fetch:
-        ctx.fetch(path, remote)
-    ref = f"refs/remotes/{remote}/{branch}"
-    tip = gout(path, "rev-parse", "-q", "--verify", ref)
-    if not tip:
-        warns.append(f"{remote}/{branch} is not known here; {h[:8]} is not pushed")
-    elif tip == h or is_ancestor(path, h, tip):
-        pass
-    elif is_ancestor(path, tip, h):
-        n = gout(path, "rev-list", "--count", f"{tip}..{h}")
-        warns.append(f"{h[:8]} is not pushed yet ({n} commit(s) ahead of {remote}/{branch}); "
-                     f"`land` pushes in order")
-    else:
-        problems.append(f"diverged from {remote}/{branch} (HEAD {h[:8]} is neither behind nor ahead of {tip[:8]})")
-    return h, problems, warns
-
-
-def rewrite_revs(text, newrev):
-    """Replace the rev of every git dependency table whose url newrev() knows.
-    Returns (text, [(package, old, new)])."""
-    changes = []
-
-    def sub(region, key):
-        mg = re.search(r'\bgit\s*=\s*"([^"]+)"', region)
-        mr = re.search(r'\brev\s*=\s*"([0-9a-fA-F]+)"', region)
-        if not (mg and mr):
-            return region
-        new = newrev(mg.group(1))
-        if not new or new == mr.group(1):
-            return region
-        mp = re.search(r'\bpackage\s*=\s*"([^"]+)"', region)
-        changes.append((mp.group(1) if mp else key, mr.group(1), new))
-        return region[:mr.start(1)] + new + region[mr.end(1):]
-
-    def inline(m):
-        before = text[:m.start()].splitlines()[-1] if text[:m.start()] else ""
-        mk = re.search(r'([\w.-]+)\s*=\s*$', before)
-        return sub(m.group(0), mk.group(1) if mk else "?")
-    out = re.sub(r"\{[^{}]*\}", inline, text)
-    chunks = re.split(r"(?m)^(?=\[)", out)
-    for i, c in enumerate(chunks):
-        mh = re.match(r"\[[^\]\n]*dependencies\.([^\]\n]+)\]", c)
-        if mh:
-            chunks[i] = sub(c, mh.group(1).strip('"'))
-    return "".join(chunks), changes
-
-
-def cmd_repin(ctx, args):
-    dry = "--dry-run" in args
-    fetch = "--no-fetch" not in args
-    nolock = "--no-lock" in args
-    only = [args[i + 1] for i, a in enumerate(args) if a == "--dep" and i + 1 < len(args)]
-    pins = load_pins(ctx.project)
-    self_url = None
-    try:
-        self_url = norm_url(ctx.remote_info(ctx.project)[1])
-    except Fail:
-        pass
-    # which repositories do the manifests pin?
-    texts, urls = {}, {}
-    for m in manifests(ctx.project):
-        with open(os.path.join(ctx.project, m)) as f:
-            texts[m] = f.read()
-        for d in git_deps(read_toml(os.path.join(ctx.project, m)) or {}):
-            urls.setdefault(norm_url(d.url), d.url)
-    state, problems, mapping, local = {}, [], {}, {}
-    names = {}
-    for n, u in sorted(urls.items()):
-        if n == self_url:
-            continue
-        name = ctx.name_of(u)
-        if only and name not in only:
-            continue
-        path = ctx.checkout(u)
-        if not path:
-            say(f"note: no checkout of {name}; its pins are left alone")
-            continue
-        names[n] = name
-        if path not in state:
-            state[path] = dep_state(ctx, path, u, fetch)
-        h, probs, warns = state[path]
-        for p in probs:
-            problems.append(f"{name} ({path}): {p}")
-        mapping[n] = h
-        local[u] = path
-    for site in pins["site"]:
-        if only and site["dep"] not in only:
-            continue
-        path = ctx.checkout(site["dep"], by_name=True)
-        if path and path not in state:
-            state[path] = dep_state(ctx, path, None, fetch)
-            for p in state[path][1]:
-                problems.append(f"{site['dep']} ({path}): {p}")
-    if problems:
-        raise Fail("repin refused:\n  " + "\n  ".join(problems))
-    shown = set()
-    for path, (h, _, warns) in state.items():
-        for w in warns:
-            if (path, w) not in shown:
-                warn(f"{os.path.basename(path)}: {w}")
-                shown.add((path, w))
-    changed_pkgs, report, writes = [], [], {}
-    for m, text in texts.items():
-        new, ch = rewrite_revs(text, lambda u: mapping.get(norm_url(u)))
-        if ch:
-            writes[os.path.join(ctx.project, m)] = new
-            for pkg, old, nw in ch:
-                report.append(f"{m}: {pkg} {old[:8]} -> {nw[:8]}")
-                if pkg not in changed_pkgs:
-                    changed_pkgs.append(pkg)
-    for site in pins["site"]:
-        if only and site["dep"] not in only:
-            continue
-        path = ctx.checkout(site["dep"], by_name=True)
-        if not path:
-            raise Fail(f"site {site['file']}: no checkout of {site['dep']}")
-        h = state[path][0]
-        rx = site_regex(site["pattern"])
-        files = site_files(ctx.project, site)
-        if not files:
-            raise Fail(f"site {site['file']}: no such file")
-        for fp in files:
-            if fp in writes:
-                text = writes[fp]
-            else:
-                with open(fp) as f:
-                    text = f.read()
-            if not rx.search(text):
-                raise Fail(f"site {os.path.relpath(fp, ctx.project)}: pattern {site['pattern']!r} not found")
-            new = rx.sub(lambda m: m.group(0).replace(m.group("rev"), h), text)
-            if new != text:
-                writes[fp] = new
-                report.append(f"{os.path.relpath(fp, ctx.project)}: site -> {h[:8]}")
-    if not writes:
-        say("repin: up to date")
-        return
-    for line in report:
-        say(("would repin " if dry else "repinned ") + line)
-    if dry:
-        return
-    for fp, text in writes.items():
-        with open(fp, "w") as f:
-            f.write(text)
-    if changed_pkgs and not nolock and os.path.exists(os.path.join(ctx.project, "Cargo.lock")):
-        cargo = os.environ.get("ANGZARR_DEV_CARGO", "cargo")
-        cmd = [cargo, "update"] + [x for p in changed_pkgs for x in ("-p", p)]
-        say("repin: " + " ".join(cmd))
-        env = dict(os.environ, CARGO_NET_GIT_FETCH_WITH_CLI="true")
-        n = int(env.get("GIT_CONFIG_COUNT", "0") or 0)
-        for u, p in sorted(local.items()):  # unpushed commits resolve from the checkout
-            env[f"GIT_CONFIG_KEY_{n}"] = f"url.{p}.insteadOf"
-            env[f"GIT_CONFIG_VALUE_{n}"] = u
-            n += 1
-        env["GIT_CONFIG_COUNT"] = str(n)
-        r = subprocess.run(cmd, cwd=ctx.project, env=env)
-        if r.returncode != 0:
-            raise Fail("cargo update failed; the manifests are repinned, the lock is not "
-                       "(run it by hand, or `git checkout` the manifests)")
-
-
 # ---- pins-check ---------------------------------------------------------------
 
 def workspace_dirs(project):
@@ -671,7 +494,7 @@ def cmd_pins_check(ctx, args):
             for h in found:
                 if want and h not in want:
                     bad.append(f"{rel}: pins {site['dep']} at {h[:8]}, Cargo.toml pins "
-                               f"{', '.join(sorted(r[:8] for r in want))} (run just dev::repin)")
+                               f"{', '.join(sorted(r[:8] for r in want))} (run `cargo local-pins repin`)")
     if bad:
         raise Fail("pins-check failed:\n  " + "\n  ".join(bad))
     say("pins-check: ok")
@@ -838,7 +661,7 @@ def cmd_land(ctx, args):
                 if git(d.path, "cat-file", "-e", pin.rev + "^{commit}").returncode != 0 \
                         or not is_ancestor(d.path, pin.rev, planned_tip(d)):
                     problem = (f"{pin.where} pins {d.name} at {pin.rev[:12]}, which is not an ancestor of "
-                               f"{d.name}'s tip {planned_tip(d)[:12]}; push {d.name} first, or repin")
+                               f"{d.name}'s tip {planned_tip(d)[:12]}; push {d.name} first, or run `cargo local-pins repin`")
                     break
         if not problem:
             for c in n.checks:
@@ -913,7 +736,7 @@ def cmd_doctor(ctx, args):
             say(f"  {url}\n      MISSING: {e}")
             problems.append(str(e))
             continue
-        say(f"  {url}\n      -> {co or 'no checkout (repin leaves its pins alone)'}")
+        say(f"  {url}\n      -> {co or 'no checkout'}")
     for path, url, rev in submodules(ctx.project):
         try:
             co = ctx.checkout(url)
@@ -940,7 +763,7 @@ def main(argv):
         print(__doc__)
         return 0
     cmd, args = argv[0], argv[1:]
-    cmds = {"repin": cmd_repin, "pins-check": cmd_pins_check, "pins-reachable": cmd_pins_reachable, "land": cmd_land,
+    cmds = {"pins-check": cmd_pins_check, "pins-reachable": cmd_pins_reachable, "land": cmd_land,
             "doctor": cmd_doctor}
     if cmd == "version":
         print(version())

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Self-test of the dev module (dev.py): repin, pins-check (including a tracked
+# Self-test of the dev module (dev.py): pins-check (including a tracked
 # cargo local-pins file), pins-reachable, land (dry run and with local bare remotes) and
 # doctor, against throwaway git repositories built in a temporary directory
 # under /home/babbitt (DEV_SELFTEST_TMP overrides; never /tmp, which is tmpfs).
-# No network and no real cargo: cargo is a recording stub.
+# No network.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tool="$here/dev.py"
@@ -17,13 +17,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
 export HOME="$W/home"; mkdir -p "$HOME"
-export ANGZARR_DEV_REGISTRY="$W/repos.toml" ANGZARR_DEV_ROOT="$W/root" ANGZARR_DEV_CARGO="$W/fakecargo"
-export CARGO_LOG="$W/cargo.log"
-cat > "$W/fakecargo" <<'EOF'
-#!/usr/bin/env bash
-echo "$*" >> "$CARGO_LOG"
-EOF
-chmod +x "$W/fakecargo"
+export ANGZARR_DEV_REGISTRY="$W/repos.toml" ANGZARR_DEV_ROOT="$W/root"
 : > "$W/repos.toml"
 
 dev() { python3 -I "$tool" "$@"; }
@@ -65,6 +59,11 @@ mklock() { # dir: a lock with a git source per git dependency of the root Cargo.
 }
 setpin() { # dir dep-crate url rev
   sed -i -E "s|^($2 = \{ git = \"[^\"]+\", rev = \")[0-9a-f]+|\1$4|" "$1/Cargo.toml"
+}
+
+pin_heads() { # app: every pin (Cargo.toml revs, the pins.toml site) at its checkout's HEAD, as `cargo local-pins repin` leaves them
+  setpin "$1" lib-a x "$(head_of lib)"; setpin "$1" lib-b x "$(head_of lib)"; setpin "$1" core-x x "$(head_of core)"
+  echo "LIB_REV = \"$(head_of lib)\"" > "$1/src/rev.txt"
 }
 
 newrepo core; workspace "$W/ws/core"; member "$W/ws/core" core-x; commit "$W/ws/core" c1; push "$W/ws/core"
@@ -152,61 +151,15 @@ mv "$W/ws/core" "$W/ws/core.away"
 expect_fail "doctor with a missing checkout" 'missing|not found|no checkout' dev --project "$app" doctor
 mv "$W/ws/core.away" "$W/ws/core"
 
-echo "== repin"
-commit "$W/ws/core" c2; commit "$W/ws/lib" l2        # unpushed commits in both
-: > "$CARGO_LOG"
-ok_run dev --project "$app" repin
-has 'lib'; has 'not pushed|unpushed'
-grep -q "rev = \"$(head_of lib)\"" "$app/Cargo.toml" || fail "lib pin not moved to lib's HEAD"
-grep -q "rev = \"$(head_of core)\"" "$app/Cargo.toml" || fail "core pin not moved to core's HEAD"
-grep -qF "LIB_REV = \"$(head_of lib)\"" "$app/src/rev.txt" || fail "pins.toml site not rewritten"
-grep -q 'update' "$CARGO_LOG" || fail "cargo update not run"
-for p in lib-a lib-b core-x; do grep -q -- "-p $p" "$CARGO_LOG" || fail "cargo update lacks -p $p: $(cat "$CARGO_LOG")"; done
-grep -q 'url\.' <<<"$(cat "$CARGO_LOG.env" 2>/dev/null || true)" || true
-git -C "$app" diff --stat -- Cargo.toml | grep -q Cargo.toml || fail "no diff"
-git -C "$app" checkout -q -- .
-# only the changed pins get a cargo update
-git -C "$W/ws/lib" reset -q --hard "$(git -C "$W/ws/lib" rev-parse HEAD~1)"
-push "$W/ws/lib"                                    # lib back to its pushed tip
-setpin "$app" lib-a x "$(head_of lib)"; setpin "$app" lib-b x "$(head_of lib)"
-sed -i -E "s|^(core-x = \{ git = \"[^\"]+\", rev = \")[0-9a-f]+|\1$(git -C "$W/ws/core" rev-parse HEAD~1)|" "$app/Cargo.toml"
-echo "LIB_REV = \"$(head_of lib)\"" > "$app/src/rev.txt"
-: > "$CARGO_LOG"
-ok_run dev --project "$app" repin
-grep -q -- '-p core-x' "$CARGO_LOG" || fail "changed core-x not updated"
-! grep -q -- '-p lib-a' "$CARGO_LOG" || fail "an unchanged pin was cargo-updated: $(cat "$CARGO_LOG")"
-: > "$CARGO_LOG"
-ok_run dev --project "$app" repin
-has 'up to date'; [ ! -s "$CARGO_LOG" ] || fail "repin of an up to date repo ran cargo"
-git -C "$app" checkout -q -- .
-# dry run changes nothing
-: > "$CARGO_LOG"; sed -i -E "s|^(core-x = \{ git = \"[^\"]+\", rev = \")[0-9a-f]+|\10000000000000000000000000000000000000000|" "$app/Cargo.toml"
-cp "$app/Cargo.toml" "$W/cargo.dry"
-ok_run dev --project "$app" repin --dry-run
-cmp -s "$app/Cargo.toml" "$W/cargo.dry" || fail "dry run wrote"
-git -C "$app" checkout -q -- .
-# refusals: dirty, detached, diverged
-echo x >> "$W/ws/core/f.txt"
-expect_fail "dirty dependency" 'dirty' dev --project "$app" repin
-git -C "$W/ws/core" checkout -q -- f.txt
-git -C "$W/ws/core" checkout -q --detach
-expect_fail "detached dependency" 'detached' dev --project "$app" repin
-git -C "$W/ws/core" checkout -q main
-push "$W/ws/core"
-git -C "$W/ws/core" branch -q side "$(git -C "$W/ws/core" rev-parse HEAD~1)"; git -C "$W/ws/core" checkout -q side; commit "$W/ws/core" divergent
-expect_fail "diverged dependency" 'diverge' dev --project "$app" repin
-git -C "$W/ws/core" checkout -q main; git -C "$W/ws/core" branch -q -D side
-git -C "$app" checkout -q -- .
-
 echo "== pins-reachable"
 sed -i -E "s|^(lib-a = \{ git = \"[^\"]+\", rev = \")[0-9a-f]+|\1$(head_of lib)|" "$app/Cargo.toml"
 commit "$W/ws/lib" l3-unpushed
-dev --project "$app" repin >/dev/null 2>&1 || true
+pin_heads "$app"
 git -C "$app" add -A; git -C "$app" commit -qm "pin unpushed lib"
 expect_fail "pins to unpushed" 'push lib first \(or run just land\)' dev --project "$app" pins-reachable
 git -C "$app" reset -q --hard HEAD~1                 # back to the pinned state
 git -C "$W/ws/lib" reset -q --hard HEAD~1            # lib's HEAD = its pushed tip
-dev --project "$app" repin >/dev/null 2>&1 || true
+pin_heads "$app"
 git -C "$app" checkout -q -- .
 ok_run dev --project "$app" pins-reachable           # everything pinned is on a remote
 # A hook's GIT_DIR (the repository being pushed) must not redirect git runs on the pinned checkouts.
@@ -216,8 +169,8 @@ has 'ok|reachable'
 echo "== land"
 # lib and core each get an unpushed commit; app pins them (and the lib pin is in a site).
 commit "$W/ws/core" c3; commit "$W/ws/lib" l4
-dev --project "$app" repin >/dev/null 2>&1 || fail "repin before land"
-git -C "$app" add -A; git -C "$app" commit -qm "repin"
+pin_heads "$app"
+git -C "$app" add -A; git -C "$app" commit -qm "pin"
 remote_tip() { git ls-remote "$W/remotes/$1.git" refs/heads/main | cut -f1; }
 before="$(remote_tip core) $(remote_tip lib) $(remote_tip app)"
 ok_run dev land "$app"
@@ -242,7 +195,7 @@ git -C "$W/ws/lib" checkout -q -- f.txt
 git clone -q "$W/remotes/lib.git" "$W/other"; echo e > "$W/other/e.txt"; git -C "$W/other" add -A; git -C "$W/other" commit -qm elsewhere; git -C "$W/other" push -q origin HEAD:refs/heads/main
 expect_fail "remote ahead" 'fast-forward|diverged|behind' dev land "$app"
 git -C "$W/ws/lib" fetch -q origin; git -C "$W/ws/lib" rebase -q origin/main
-dev --project "$app" repin >/dev/null 2>&1 || fail "repin after rebase"; git -C "$app" add -A; git -C "$app" commit -qm "repin 2"
+pin_heads "$app"; git -C "$app" add -A; git -C "$app" commit -qm "pin 2"
 # a repo-declared extra check that fails stops the push
 cat >> "$W/ws/lib/pins.toml" <<EOF
 schema = 1
@@ -251,11 +204,11 @@ name = "lockstep"
 run = ["false"]
 EOF
 git -C "$W/ws/lib" add -A; git -C "$W/ws/lib" commit -qm "pins.toml"
-dev --project "$app" repin >/dev/null 2>&1 || true; git -C "$app" add -A; git -C "$app" commit -qm "repin 3" 2>/dev/null || true
+pin_heads "$app"; git -C "$app" add -A; git -C "$app" commit -qm "pin 3" 2>/dev/null || true
 expect_fail "extra check" 'lockstep' dev land "$app" --go
 [ "$(remote_tip lib)" != "$(head_of lib)" ] || fail "pushed past a failing check"
 sed -i 's|run = \["false"\]|run = ["true"]|' "$W/ws/lib/pins.toml"; git -C "$W/ws/lib" commit -qam "check passes"
-dev --project "$app" repin >/dev/null 2>&1 || true; git -C "$app" add -A; git -C "$app" commit -qm "repin 4" 2>/dev/null || true
+pin_heads "$app"; git -C "$app" add -A; git -C "$app" commit -qm "pin 4" 2>/dev/null || true
 # --go: pushes in order, verifies the remote tips
 ok_run dev land "$app" --go
 has 'landed'

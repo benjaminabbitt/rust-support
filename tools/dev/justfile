@@ -12,12 +12,6 @@
 tool := source_directory() / "dev.py"
 run := "python3 -I " + tool + " --project " + invocation_directory()
 
-# Move every pin of a registered dependency to its checkout's HEAD: [--dep NAME] [--dry-run] [--no-fetch] [--no-lock]
-[group('dev')]
-[no-exit-message]
-repin *args:
-    @{{run}} repin {{args}}
-
 # Pre-commit: no [patch]/path dependency/tracked local-pins file, full-hash pins, sites agree
 [group('dev')]
 [no-exit-message]
