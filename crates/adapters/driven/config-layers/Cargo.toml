@@ -1,7 +1,7 @@
 [package]
 name = "config-layers"
 version = "0.1.0"
-description = "Layered configuration intake: the env scan, the override split and the stamp check."
+description = "Layered configuration as one object graph: layers of an already upcast tidemark tree merged per key at every depth (a list replaces whole), each node knowing the layer it came from; virtual #nodes (the built-in #used, and overlays registered in code) read through the same paths; compile-time paths by path!"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,6 +9,24 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
+config-layers-macros.workspace = true
+doc-path.workspace = true
+serde.workspace = true
+tidemark-files.workspace = true
+
+[dev-dependencies]
+# The tests read their layers as YAML text, as a consumer does.
+tidemark-yaml.workspace = true
+mutants.workspace = true
+
+[build-dependencies]
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true

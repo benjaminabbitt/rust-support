@@ -17,6 +17,7 @@ publish = false
 cli-support = { path = "crates/adapters/driving/cli-support" }
 companion = { path = "crates/adapters/driving/companion" }
 config-layers = { path = "crates/adapters/driven/config-layers" }
+config-layers-macros = { path = "crates/core/domain/config-layers-macros" }
 process-env = { path = "crates/root/lib/process-env" }
 project-dir = { path = "crates/adapters/driven/project-dir" }
 run-within = { path = "crates/adapters/driven/run-within" }
@@ -106,6 +107,14 @@ serde-saphyr = { version = "=2.2.0", default-features = false, features = ["dese
 
 # The protobuf form of the migration registry: prost's message trait.
 prost = "0.14"
+
+# config-layers-macros, the workspace's one proc-macro crate: the token
+# parser and the code generator it writes the `path!` expansion with, and the
+# harness that checks what its expansions refuse to compile (dev).
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
+quote = "1"
+proc-macro2 = "1"
+trybuild = "1"
 
 # `#[mutants::skip]`, for a mutant judged equivalent.
 mutants = "0.0.4"

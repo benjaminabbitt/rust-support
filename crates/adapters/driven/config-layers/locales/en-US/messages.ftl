@@ -1,0 +1,8 @@
+# Messages for the crate's errors. Each id is an error's code without the
+# crate's name, which the build prefixes (coded_diagnostic::build); the
+# variables are its args.
+
+unregistered-overlay = the stack of the overlay { $overlay } names #{ $named }, which no overlay registered { $named } is
+duplicate-overlay = the overlay { $overlay } is registered twice
+bad-at = the overlay { $overlay } is placed at { $at }, which has { $segment }: only keys and the one-segment * are placed at
+decode-failed = the node at { $path } does not decode as the type asked for: { $reason }
