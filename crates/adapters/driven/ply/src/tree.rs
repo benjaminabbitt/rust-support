@@ -44,19 +44,6 @@ impl Node {
         }
     }
 
-    /// The document these nodes hold.
-    pub(crate) fn to_value(&self) -> Value {
-        match self {
-            Node::Leaf { value, .. } => value.clone(),
-            Node::Map { entries, .. } => Value::Map(
-                entries
-                    .iter()
-                    .map(|(k, n)| (k.clone(), n.to_value()))
-                    .collect(),
-            ),
-        }
-    }
-
     /// `high` laid over `low`: per key at every depth, a list or a scalar
     /// of `high` replacing whole, a mapping of `high` over anything but a
     /// mapping replacing it.

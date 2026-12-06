@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use serde::de::DeserializeOwned;
 use tidemark_files::Value;
 
+use crate::decode::NodeDe;
 use crate::tree::{Cursor, Node, View, EMPTY_MAP};
 use crate::{GraphBuilder, Path, PlyError};
 
@@ -105,20 +106,21 @@ impl<'g> NodeRef<'g> {
         &self.path
     }
 
-    /// This node as a `T`: a key the type does not name is ignored, as
-    /// tidemark's typed reads do.
+    /// This node as a `T`, read straight from the graph (overlays and
+    /// `#used` included) by a serde deserializer that walks it: a key the
+    /// type does not name is ignored, a `Sourced<T>` field is the value with
+    /// its layer.
     ///
     /// # Errors
-    /// [`PlyError::DecodeFailed`] for a node that is not a `T`.
+    /// [`PlyError::DecodeFailed`] for a leaf that is not what the type asks,
+    /// with the leaf's path as reached and the name of its layer
+    /// (`agents.batch.#env.KEY: expected a map, found a string (layer
+    /// project)`); [`PlyError::DecodeFailedAtMapping`] for a mapping that
+    /// is not (a missing field), which has no one layer;
+    /// [`PlyError::SourcedNeedsLeaf`] for a `Sourced` asked of a mapping.
     pub fn decode<T: DeserializeOwned>(&self) -> Result<T, PlyError> {
-        let value = match self.view {
-            View::Node(node) => node.to_value(),
-            View::Value(value, _) => value.clone(),
-        };
-        tidemark_files::from_value("ply", value).map_err(|e| PlyError::DecodeFailed {
-            path: self.path.to_string(),
-            reason: e.to_string(),
-        })
+        T::deserialize(NodeDe::new(self.view, self.path.clone()))
+            .map_err(|e| e.into_ply(self.graph, &self.path))
     }
 
     /// Every leaf under this node (the node itself, when it is one), in
@@ -180,3 +182,7 @@ fn value_leaves<'g>(value: &'g Value, origin: Origin, at: &Path, out: &mut Vec<L
 #[cfg(test)]
 #[path = "graph.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "decode.test.rs"]
+mod decode_tests;

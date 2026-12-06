@@ -26,9 +26,11 @@
 extern crate self as ply;
 
 mod builder;
+mod decode;
 mod error;
 mod graph;
 mod path;
+mod sourced;
 mod tree;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -39,3 +41,4 @@ pub use builder::{GraphBuilder, OverlayAt, OverlayBuilder};
 pub use graph::{Graph, Leaf, NodeRef, Origin};
 pub use path::{Overlay, Path, Segment, USED};
 pub use ply_macros::path;
+pub use sourced::Sourced;

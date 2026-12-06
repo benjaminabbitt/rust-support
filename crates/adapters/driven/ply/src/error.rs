@@ -33,8 +33,21 @@ pub enum PlyError {
     },
     /// A `#` with no name after it: `a.#`, `#.b`.
     EmptyVirtual { path: String, at: usize },
-    /// A node that does not decode as the type asked for.
-    DecodeFailed { path: String, reason: String },
+    /// A node that does not decode as the type asked for, at a LEAF:
+    /// `path` is the leaf's, from the root as reached (virtual segments as
+    /// written), `layer` the name of the layer its value came from.
+    DecodeFailed {
+        path: String,
+        layer: String,
+        reason: String,
+    },
+    /// A node that does not decode as the type asked for, at a mapping (a
+    /// missing field, an unknown variant): a mapping is made of several
+    /// layers and has no one, so there is none to name.
+    DecodeFailedAtMapping { path: String, reason: String },
+    /// A [`Sourced`](crate::Sourced) asked of a mapping, which has no one
+    /// layer to say: only a leaf (a scalar, or a list whole) has one.
+    SourcedNeedsLeaf { path: String },
 }
 
 impl fmt::Display for PlyError {
@@ -53,6 +66,8 @@ impl Diagnostic for PlyError {
             Self::OverlayRegisteredLater { .. } => code!("overlay-registered-later"),
             Self::BadAt { .. } => code!("bad-at"),
             Self::DecodeFailed { .. } => code!("decode-failed"),
+            Self::DecodeFailedAtMapping { .. } => code!("decode-failed-at-mapping"),
+            Self::SourcedNeedsLeaf { .. } => code!("sourced-needs-leaf"),
             Self::BadPath { .. } => code!("bad-path"),
             Self::EmptyVirtual { .. } => code!("empty-virtual"),
         }
@@ -85,10 +100,20 @@ impl Diagnostic for PlyError {
             Self::EmptyVirtual { path, at } => {
                 vec![("path", path.as_str().into()), ("at", Arg::from(*at))]
             }
-            Self::DecodeFailed { path, reason } => vec![
+            Self::DecodeFailed {
+                path,
+                layer,
+                reason,
+            } => vec![
+                ("path", path.as_str().into()),
+                ("layer", layer.as_str().into()),
+                ("reason", reason.as_str().into()),
+            ],
+            Self::DecodeFailedAtMapping { path, reason } => vec![
                 ("path", path.as_str().into()),
                 ("reason", reason.as_str().into()),
             ],
+            Self::SourcedNeedsLeaf { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -139,8 +164,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             at: 2,
         }),
         Box::new(PlyError::DecodeFailed {
+            path: "agents.batch.#env.KEY".into(),
+            layer: "project".into(),
+            reason: "expected a string, found a map".into(),
+        }),
+        Box::new(PlyError::DecodeFailedAtMapping {
             path: "agents.batch".into(),
-            reason: "missing field".into(),
+            reason: "missing field `engine`".into(),
+        }),
+        Box::new(PlyError::SourcedNeedsLeaf {
+            path: "agents.batch.auth".into(),
         }),
     ]
 }

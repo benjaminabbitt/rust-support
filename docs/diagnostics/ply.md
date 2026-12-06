@@ -21,7 +21,15 @@ Args: `at`, `cause`, `path`.
 ## ply-decode-failed
 
 ```fluent
-the node at { $path } does not decode as the type asked for: { $reason }
+{ $path }: { $reason } (layer { $layer })
+```
+
+Args: `layer`, `path`, `reason`.
+
+## ply-decode-failed-at-mapping
+
+```fluent
+{ $path }: { $reason }
 ```
 
 Args: `path`, `reason`.
@@ -49,6 +57,14 @@ the stack of the overlay { $overlay } names #{ $named }, registered after it (or
 ```
 
 Args: `named`, `overlay`.
+
+## ply-sourced-needs-leaf
+
+```fluent
+{ $path } is a mapping, which is made of several layers and has no one to say: a Sourced is asked of a scalar or a whole list
+```
+
+Args: `path`.
 
 ## ply-unregistered-overlay
 
