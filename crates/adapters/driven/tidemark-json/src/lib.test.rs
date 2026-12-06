@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use tidemark::UNSTAMPED;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
-    an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
-    writes_back_with_a_backup_first, TextLoader, TextWriter,
+    an_unchanged_object_writes_the_same_bytes, creates_a_current_document_that_loads_back,
+    creates_an_unversioned_document_that_loads_back, loads_and_migrates_in_memory, put, read,
+    temp_fs, writes_back_with_a_backup_first, TextLoader, TextWriter,
 };
 use tidemark_files::mapping::Sidecar;
 use tidemark_files::{load, save, DocPath, Edit, FilesError, Layout, Loader, Saved, Value};
@@ -473,4 +474,22 @@ fn every_kind_of_item_is_replaced_and_every_name_quoted() {
     assert_eq!(rename("a\u{1f}"), "{\"a\\u001f\": 1}");
     assert_eq!(rename("q\"\\\n\r"), "{\"q\\\"\\\\\\n\\r\": 1}");
     assert_eq!(Json::default().dialect(), Dialect::Json);
+}
+
+#[test]
+fn json_creates_a_current_document_that_loads_back() {
+    creates_a_current_document_that_loads_back(
+        Json::strict(),
+        "/c.json",
+        "{\n  \"tidemark\": 3,\n  \"c\": 5,\n  \"server\": {\n    \"port\": 80\n  },\n  \"tags\": [\"x\", \"y\"]\n}\n",
+    );
+}
+
+#[test]
+fn json_creates_a_file_with_no_stamp() {
+    creates_an_unversioned_document_that_loads_back(
+        Json::strict(),
+        "/p.json",
+        "{\n  \"version\": \"1.0.0\",\n  \"settings\": {\n    \"port\": 80\n  }\n}\n",
+    );
 }

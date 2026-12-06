@@ -462,7 +462,11 @@ impl<F: Writer> Layout<F> {
         let mut edits = edit::diff(blank.tree(), &new);
         edits.extend(self.mapping.restamp_edits(&blank, current)?);
         let edited = edit_source(&self.format, &blank, &new, edits)?;
-        let text = self.mapping.restamp_text(edited.text(), current)?;
+        let mut text = self.mapping.restamp_text(edited.text(), current)?;
+        // A blank document ends no line, and a file does.
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
         let others = self.mapping.restamp_files(&blank, current)?;
         let written = self.stamped(&text, blank.origin(), &others, current)?;
         if self.format.typed::<C>(&written)? != *object {

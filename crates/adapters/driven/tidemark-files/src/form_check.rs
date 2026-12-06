@@ -23,8 +23,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tidemark::Registry;
 
+use crate::Created;
 use crate::{
-    backup_path, load, save, to_value, Changed, DocPath, Edit, FilesError, Layout, Loader,
+    backup_path, create, load, save, to_value, Changed, DocPath, Edit, FilesError, Layout, Loader,
     PreservesLayout, Saved, Value, Writer,
 };
 
@@ -396,4 +397,75 @@ pub fn a_rename_or_a_move_keeps_unmodelled_siblings<F: PreservesLayout>(
     let to = DocPath::key("other").child_key("port");
     let moved_edit = Edit::Move { from: port, to };
     assert_eq!(format.apply_text(text, &[moved_edit]).unwrap(), moved);
+}
+
+/// A new document in `format`, at `file`: a version-3 object made through
+/// [`create`] is `expected` (the stamp 3 first, as the object keeps it, then
+/// its keys in order); the stream write ([`Layout::create`]) gives the same
+/// bytes; the file loads back, through the same layout, as the object at the
+/// current version through no step; no sibling is left; and a second create
+/// is refused and leaves the file as it is.
+///
+/// # Panics
+/// When it does not.
+// As loads_and_migrates_in_memory: the check is the assertions.
+#[cfg_attr(test, mutants::skip)]
+pub fn creates_a_current_document_that_loads_back<F: Writer>(
+    format: F,
+    file: &str,
+    expected: &str,
+) {
+    let fs = temp_fs();
+    let layout = layout(format);
+    let object = ConfigV3 {
+        tidemark: 3,
+        c: 5,
+        server: Server { port: 80 },
+        tags: vec!["x".into(), "y".into()],
+    };
+    let path = Path::new(file);
+    assert_eq!(
+        create(&fs, path, &layout, &object, &registry()),
+        Ok(Created { others: Vec::new() })
+    );
+    assert_eq!(read(&fs, file), expected);
+    let mut stream = Vec::new();
+    layout.create(&object, &mut stream, &registry()).unwrap();
+    assert_eq!(stream, expected.as_bytes());
+    let loaded = load(&fs, path, &layout, &registry()).unwrap();
+    assert_eq!(loaded.from(), 3);
+    assert!(!loaded.migrated());
+    assert_eq!(loaded.object, object);
+    assert_eq!(
+        create(&fs, path, &layout, &object, &registry()),
+        Err(FilesError::Exists { path: file.into() })
+    );
+    assert_eq!(read(&fs, file), expected);
+    assert_eq!(fs.read_dir(Path::new("/")).unwrap().len(), 1);
+}
+
+/// A new [`Package`] in `format`, which has no stamp (a file another tool
+/// owns): created through a layout with no version, it is `expected` and
+/// loads back as the object.
+///
+/// # Panics
+/// When it does not.
+// As loads_and_migrates_in_memory: the check is the assertions.
+#[cfg_attr(test, mutants::skip)]
+pub fn creates_an_unversioned_document_that_loads_back<F: Writer>(
+    format: F,
+    file: &str,
+    expected: &str,
+) {
+    let fs = temp_fs();
+    let (layout, registry) = Layout::unversioned::<Package>(format);
+    let object = Package {
+        version: "1.0.0".into(),
+        settings: Settings { port: 80 },
+        notes: None,
+    };
+    create(&fs, Path::new(file), &layout, &object, &registry).unwrap();
+    assert_eq!(read(&fs, file), expected);
+    let loaded = load(&fs, Path::new(file), &layout, &registry).unwrap();
+    assert_eq!(loaded.object, object);
 }

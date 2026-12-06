@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use tidemark_files::comment::CommentSyntax;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
-    an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
-    writes_back_with_a_backup_first, TextLoader, TextWriter,
+    an_unchanged_object_writes_the_same_bytes, creates_a_current_document_that_loads_back,
+    creates_an_unversioned_document_that_loads_back, loads_and_migrates_in_memory, put, read,
+    temp_fs, writes_back_with_a_backup_first, TextLoader, TextWriter,
 };
 use tidemark_files::mapping::Path;
 use tidemark_files::{
@@ -724,5 +725,23 @@ fn a_replaced_strings_style_is_kept_only_where_it_reads_the_same() {
     assert_eq!(
         stream.tree_of_text(&out).unwrap().get(&p("[1].j")),
         Some(&Value::Int(2))
+    );
+}
+
+#[test]
+fn yaml_creates_a_current_document_that_loads_back() {
+    creates_a_current_document_that_loads_back(
+        Yaml::default(),
+        "/c.yaml",
+        "tidemark: 3\nc: 5\nserver:\n  port: 80\ntags:\n  - x\n  - \"y\"\n",
+    );
+}
+
+#[test]
+fn yaml_creates_a_file_with_no_stamp() {
+    creates_an_unversioned_document_that_loads_back(
+        Yaml::default(),
+        "/p.yaml",
+        "version: \"1.0.0\"\nsettings:\n  port: 80\n",
     );
 }

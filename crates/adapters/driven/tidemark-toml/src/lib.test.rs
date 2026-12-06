@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use tidemark_files::comment::CommentSyntax;
 use tidemark_files::form_check::{
     a_rename_or_a_move_keeps_unmodelled_siblings, an_edit_leaves_unmodelled_neighbours,
-    an_unchanged_object_writes_the_same_bytes, loads_and_migrates_in_memory, put, read, temp_fs,
-    writes_back_with_a_backup_first, TextLoader, TextWriter,
+    an_unchanged_object_writes_the_same_bytes, creates_a_current_document_that_loads_back,
+    creates_an_unversioned_document_that_loads_back, loads_and_migrates_in_memory, put, read,
+    temp_fs, writes_back_with_a_backup_first, TextLoader, TextWriter,
 };
 use tidemark_files::{load, save, DocPath, Edit, FilesError, Layout, Saved, SchemaVersion, Value};
 
@@ -530,4 +531,22 @@ fn values_tables_and_arrays_of_tables_are_written_as_toml_would() {
             "{edit:?}"
         );
     }
+}
+
+#[test]
+fn toml_creates_a_current_document_that_loads_back() {
+    creates_a_current_document_that_loads_back(
+        Toml,
+        "/c.toml",
+        "tidemark = 3\nc = 5\ntags = [\"x\", \"y\"]\n\n[server]\nport = 80\n",
+    );
+}
+
+#[test]
+fn toml_creates_a_file_with_no_stamp() {
+    creates_an_unversioned_document_that_loads_back(
+        Toml,
+        "/p.toml",
+        "version = \"1.0.0\"\n\n[settings]\nport = 80\n",
+    );
 }
