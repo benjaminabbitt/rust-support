@@ -192,8 +192,37 @@ impl<'c> Voice<'c> {
         self.write(out, &Envelope::answer(&self.program, value, &notes))
     }
 
-    /// End the command. Under a structured format, if a failure was said,
-    /// the document that carries it as its `error`, with no value. Under
+    /// The command's answer that is also its failure (a `check` that
+    /// produced its report and found problems in it). Say the failure with
+    /// [`Said::Failure`] first, then this. Under text it is `text`'s words
+    /// on `out`, the failure already on the error stream. Under a
+    /// structured format it is one document carrying `value`, the notes
+    /// said since the last document and the held failure as `error`, so
+    /// [`close`](Self::close) has nothing left to write. With no failure
+    /// said it is just [`answer`](Self::answer). The exit code stays the
+    /// caller's.
+    pub fn answer_failed<T: Typed + Serialize>(
+        &self,
+        out: &mut dyn Write,
+        value: &T,
+        text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.format == Format::Text {
+            return text(out);
+        }
+        let held = std::mem::take(&mut *self.held.lock().unwrap_or_else(PoisonError::into_inner));
+        match held.error {
+            Some(error) => self.write(
+                out,
+                &Envelope::answer_failed(&self.program, value, &held.notes, &error),
+            ),
+            None => self.write(out, &Envelope::answer(&self.program, value, &held.notes)),
+        }
+    }
+
+    /// End the command. Under a structured format, if a failure was said and
+    /// no answer carried it, the document that carries it as its `error`,
+    /// with no value. Under
     /// text the failure was said already, and nothing is written.
     pub fn close(&self, out: &mut dyn Write) -> io::Result<()> {
         if self.format == Format::Text {

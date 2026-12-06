@@ -126,3 +126,15 @@ fn test_a_stream_ends_with_a_line_carrying_the_error() {
     assert_eq!(lines[1]["value"], Value::Null);
     assert_eq!(lines[1]["error"]["code"], "demo-refused");
 }
+
+#[test]
+fn test_an_answer_that_failed_has_its_type_its_value_and_its_error_in_one_document() {
+    let refused = catalog().line("demo", &Report::new("demo-refused"), &[]);
+    let value = trust();
+    let doc: Value =
+        serde_json::to_value(Envelope::answer_failed("demo", &value, &[], &refused)).unwrap();
+    assert_eq!(doc["tidemark"], 1);
+    assert_eq!(doc["type"], "demo.v2.Trust");
+    assert_eq!(doc["value"], json!({"path": "/p", "granted": true}));
+    assert_eq!(doc["error"]["code"], "demo-refused");
+}

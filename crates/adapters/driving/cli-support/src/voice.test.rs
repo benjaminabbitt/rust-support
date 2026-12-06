@@ -616,3 +616,56 @@ fn test_a_preview_is_an_info_note_with_the_command_that_applies_it() {
     assert_eq!(note["severity_text"], "INFO");
     assert_eq!(note["ext"]["args"]["apply_command"], "demo do --yes");
 }
+
+#[test]
+fn test_under_json_an_answer_that_failed_is_one_document_with_its_value_and_its_error() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Notice(&gap()), &mut err).unwrap();
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    voice
+        .answer_failed(&mut out, &Answer { n: 7 }, |_| panic!("text"))
+        .unwrap();
+    voice.close(&mut out).unwrap();
+    assert!(err.is_empty());
+    let doc: Value = serde_json::from_slice(&out).expect("one document, not two");
+    assert_eq!(doc["type"], "demo.cli.v1.Answer");
+    assert_eq!(doc["value"], json!({"n": 7}));
+    assert_eq!(doc["notes"][0]["code"], "demo-gap");
+    assert_eq!(doc["error"]["code"], "demo-broke");
+    assert_eq!(doc["error"]["ext"]["exit"], 32);
+}
+
+#[test]
+fn test_under_text_an_answer_that_failed_is_the_value_on_out_and_the_error_on_err() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Text, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    voice
+        .answer_failed(&mut out, &Answer { n: 7 }, |w| w.write_all(b"seven\n"))
+        .unwrap();
+    voice.close(&mut out).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "seven\n");
+    assert!(String::from_utf8(err)
+        .unwrap()
+        .starts_with("demo: error: it broke"));
+}
+
+#[test]
+fn test_under_a_stream_an_answer_that_failed_is_one_line_and_close_adds_none() {
+    let catalog = catalog();
+    let voice = Voice::new("demo", Format::Json, &catalog).stream();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    voice.say(Said::Failure(&failure()), &mut err).unwrap();
+    voice
+        .answer_failed(&mut out, &Answer { n: 7 }, |_| panic!("text"))
+        .unwrap();
+    voice.close(&mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(text.lines().count(), 1, "{text}");
+    let doc: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(doc["value"], json!({"n": 7}));
+    assert_eq!(doc["error"]["code"], "demo-broke");
+}

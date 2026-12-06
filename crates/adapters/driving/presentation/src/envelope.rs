@@ -13,7 +13,7 @@ pub trait Typed {
     const TYPE: &'static str;
 }
 
-/// The value a failure has not got.
+/// The value a command that could not answer has not got.
 pub enum NoValue {}
 
 impl Serialize for NoValue {
@@ -24,10 +24,16 @@ impl Serialize for NoValue {
 
 /// Everything one invocation says, as one document, its fields in this
 /// order: `tidemark` ([`Envelope::TIDEMARK`], the version of this shape),
-/// `source` (the program), `type` (the value's [`Typed::TYPE`], `null` on a
-/// failure), `value` (`null` on a failure), `notes` (a [`Line`] each,
-/// always present, `[]` when there are none) and `error` (`null`, or the
-/// [`Line`] the command ends with, its fix and refusals its children).
+/// `source` (the program), `type` (the value's [`Typed::TYPE`], `null` when
+/// there is no value), `value` (`null` only when the command could not
+/// produce an answer at all), `notes` (a [`Line`] each, always present,
+/// `[]` when there are none) and `error` (`null`, or the [`Line`] the
+/// command ends with, its fix and refusals its children).
+///
+/// `value` and `error` are independent. A command that produced its full
+/// report and ends non-zero because the report holds problems (a `check`)
+/// says both, in this one document ([`Envelope::answer_failed`]); it does
+/// not print a second document or demote its error to a note.
 ///
 /// A preview is an answer with a note: an `INFO` line coded
 /// `<program>-previewed` with the arg `apply_command`. The code belongs to
@@ -58,8 +64,27 @@ impl<'a, T: Typed> Envelope<'a, T> {
     }
 }
 
+impl<'a, T: Typed> Envelope<'a, T> {
+    /// An answer that is also a failure: `value`, the report the command
+    /// produced, and `error`, the line summarising why it ends non-zero.
+    pub fn answer_failed(
+        source: &'a str,
+        value: &'a T,
+        notes: &'a [Line],
+        error: &'a Line,
+    ) -> Envelope<'a, T> {
+        Envelope {
+            source,
+            type_name: Some(T::TYPE),
+            value: Some(value),
+            notes,
+            error: Some(error),
+        }
+    }
+}
+
 impl<'a> Envelope<'a, NoValue> {
-    /// A failure: no value and no type, the `notes` said on the way and
+    /// A failure that produced no answer: no value and no type, the `notes` said on the way and
     /// `error`, the line the command ends with.
     pub fn failure(source: &'a str, notes: &'a [Line], error: &'a Line) -> Envelope<'a, NoValue> {
         Envelope {
