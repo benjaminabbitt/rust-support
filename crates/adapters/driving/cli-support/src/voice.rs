@@ -1,16 +1,21 @@
-//! The one entry point a CLI says a diagnostic through: the format picks
-//! the form, standard error is where it goes.
+//! The one entry point a CLI says a diagnostic through: the format picks the
+//! form (words on the error stream, or lines held for the one document on
+//! standard output).
 
 use std::io::{self, Write};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use coded_diagnostic::{Diagnostic, Docs, Severity};
 use exit_code::Exit;
 use occurrence::{Mint, Trace};
 use presentation::line::{Bug, Line};
-use presentation::{Catalog, Format, Style};
+use presentation::{Catalog, Envelope, Format, Style, Typed};
+use serde::Serialize;
 
 use crate::{Failure, Usage};
+
+/// The tag that marks a `FATAL` line as a defect in the program.
+pub const BUG_TAG: &str = "bug";
 
 /// What a program knows about itself that a bug report needs and the
 /// library cannot: the version and build it was made from and the compiler
@@ -37,8 +42,16 @@ pub enum Said<'a> {
     Usage(&'a Usage),
 }
 
-/// Says diagnostics on an error stream in a format. `Sync`, so workers
-/// share one.
+/// What a voice has been told under a structured format, for the document.
+#[derive(Default)]
+struct Held {
+    notes: Vec<Line>,
+    error: Option<Line>,
+}
+
+/// Says diagnostics in a format: under text on the error stream, under a
+/// structured format into the one document on standard output. `Sync`, so
+/// workers share one.
 pub struct Voice<'c> {
     program: String,
     format: Format,
@@ -48,6 +61,8 @@ pub struct Voice<'c> {
     trace: Option<Trace>,
     bug_info: Option<BugInfo>,
     style: Style,
+    stream: bool,
+    held: Mutex<Held>,
 }
 
 impl<'c> Voice<'c> {
@@ -65,6 +80,8 @@ impl<'c> Voice<'c> {
             trace: None,
             bug_info: None,
             style: Style::PLAIN,
+            stream: false,
+            held: Mutex::default(),
         }
     }
 
@@ -112,7 +129,7 @@ impl<'c> Voice<'c> {
             Said::Notice(notice) => {
                 let mut line = self.catalog.line(&self.program, notice, &self.docs);
                 if line.level == Severity::Error {
-                    line.level = Severity::Warning;
+                    line.level = Severity::Warn;
                 }
                 self.stamped(line, None, None)
             }
@@ -128,19 +145,86 @@ impl<'c> Voice<'c> {
         }
     }
 
-    /// Say `said` on `err`: one entry, in one write, flushed.
+    /// Say `said`. Under text: one entry on `err`, in one write, flushed.
+    /// Under a structured format nothing is written: the line is kept for
+    /// the document the command prints on standard output, a failure or a
+    /// usage error as its `error` and every other as a note.
     pub fn say(&self, said: Said<'_>, err: &mut dyn Write) -> io::Result<()> {
-        presentation::write_entry_styled(err, self.format, &self.line(said), self.style)
+        let line = self.line(said);
+        if self.format == Format::Text {
+            return presentation::write_entry_styled(err, self.format, &line, self.style);
+        }
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        match said {
+            Said::Failure(_) | Said::Usage(_) => held.error = Some(line),
+            Said::Notice(_) | Said::Error(_) => held.notes.push(line),
+        }
+        Ok(())
     }
 
-    /// A failure's line: its cause's, a bug at the `bug` level, each
-    /// refusal a child after the cause's own.
+    /// This voice, writing a stream: each document is one compact line.
+    pub fn stream(self) -> Voice<'c> {
+        Voice {
+            stream: true,
+            ..self
+        }
+    }
+
+    /// The command's answer. Under text it is `text`'s words on `out`. Under
+    /// a structured format it is the document: `value`, and the notes said
+    /// since the last document (`[]` when none).
+    pub fn answer<T: Typed + Serialize>(
+        &self,
+        out: &mut dyn Write,
+        value: &T,
+        text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.format == Format::Text {
+            return text(out);
+        }
+        let notes = std::mem::take(
+            &mut self
+                .held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .notes,
+        );
+        self.write(out, &Envelope::answer(&self.program, value, &notes))
+    }
+
+    /// End the command. Under a structured format, if a failure was said,
+    /// the document that carries it as its `error`, with no value. Under
+    /// text the failure was said already, and nothing is written.
+    pub fn close(&self, out: &mut dyn Write) -> io::Result<()> {
+        if self.format == Format::Text {
+            return Ok(());
+        }
+        let held = std::mem::take(&mut *self.held.lock().unwrap_or_else(PoisonError::into_inner));
+        match held.error {
+            Some(error) => self.write(out, &Envelope::failure(&self.program, &held.notes, &error)),
+            None => Ok(()),
+        }
+    }
+
+    fn write(&self, out: &mut dyn Write, document: &impl Serialize) -> io::Result<()> {
+        if self.stream {
+            presentation::write_json_line(out, document)
+        } else {
+            presentation::write_json(out, document)
+        }
+    }
+
+    /// A failure's line: its cause's, a bug at `FATAL` tagged `bug` (a
+    /// defect leaves the program unable to trust its own state, which is
+    /// what `FATAL` says; `ERROR` is a failure of the work), each refusal a
+    /// child after the cause's own.
     fn failure(&self, failure: &Failure) -> Line {
         let mut line = self
             .catalog
             .line(&self.program, &*failure.cause, &self.docs);
         if failure.is_bug() {
-            line.level = Severity::Bug;
+            line.level = Severity::Fatal;
+            line.tags.push(BUG_TAG.to_string());
         }
         line.children.extend(
             failure
@@ -162,7 +246,7 @@ impl<'c> Voice<'c> {
         if let Some(trace) = &self.trace {
             ext = ext.with_trace(trace);
         }
-        if line.level == Severity::Bug {
+        if line.level == Severity::Fatal {
             ext = ext.with_bug(self.bug(backtrace.unwrap_or_default()));
         }
         line.ext = ext;

@@ -173,13 +173,13 @@ fn test_report_builders_set_what_the_trait_answers() {
     let r = Report::new("test-r")
         .arg("path", "a")
         .arg("line", 3u32)
-        .with_severity(Severity::Warning)
+        .with_severity(Severity::Warn)
         .with_url("https://example.test/r")
         .with_tag("deprecated")
         .with_tag("ns:key=value")
         .with_identity(["path"])
         .with_related(&Report::new("test-other"));
-    assert_eq!(r.severity(), Severity::Warning);
+    assert_eq!(r.severity(), Severity::Warn);
     assert_eq!(r.url().as_deref(), Some("https://example.test/r"));
     assert_eq!(r.tags(), ["deprecated", "ns:key=value"]);
     assert_eq!(r.identity(), Some(vec!["path"]));
@@ -207,7 +207,7 @@ impl Diagnostic for Rich {
         vec![("k", "v".into())]
     }
     fn severity(&self) -> Severity {
-        Severity::Note
+        Severity::Info
     }
     fn url(&self) -> Option<String> {
         Some("https://example.test/rich".to_string())
@@ -225,13 +225,13 @@ impl Diagnostic for Rich {
 
 #[test]
 fn test_report_of_captures_severity_url_tags_identity_and_related() {
-    let deep = Report::new("test-deep").with_severity(Severity::Help);
+    let deep = Report::new("test-deep").with_severity(Severity::Debug);
     let mid = Report::new("test-mid")
-        .with_severity(Severity::Bug)
+        .with_severity(Severity::Fatal)
         .with_related(&deep);
     let rich = Rich { inner: mid };
     let r = Report::of(&rich);
-    assert_eq!(r.severity(), Severity::Note);
+    assert_eq!(r.severity(), Severity::Info);
     assert_eq!(r.url().as_deref(), Some("https://example.test/rich"));
     assert_eq!(r.tags(), ["a", "b=c"]);
     assert_eq!(r.identity(), Some(vec!["k"]));
@@ -239,10 +239,10 @@ fn test_report_of_captures_severity_url_tags_identity_and_related() {
     let mid = r.related();
     assert_eq!(mid.len(), 1);
     assert_eq!(mid[0].code(), "test-mid");
-    assert_eq!(mid[0].severity(), Severity::Bug);
+    assert_eq!(mid[0].severity(), Severity::Fatal);
     let deep = mid[0].related();
     assert_eq!(deep.len(), 1);
-    assert_eq!(deep[0].severity(), Severity::Help);
+    assert_eq!(deep[0].severity(), Severity::Debug);
     // And what it captured is itself, held by value.
     assert_eq!(Report::of(&r), r);
 }
@@ -252,7 +252,7 @@ fn test_report_display_ignores_severity_url_tags_identity_and_related() {
     let plain = Report::new("test-r").arg("n", 1u32);
     let rich = plain
         .clone()
-        .with_severity(Severity::Bug)
+        .with_severity(Severity::Fatal)
         .with_url("u")
         .with_tag("t")
         .with_identity(["n"])
@@ -278,13 +278,13 @@ fn test_report_of_a_nested_cause_keeps_the_cause_severity() {
             vec![]
         }
         fn severity(&self) -> Severity {
-            Severity::Warning
+            Severity::Warn
         }
     }
     let r = Report::new("test-outer").arg("cause", Arg::nested(&Warned));
     let again = Report::of(&r);
     match &again.args()[0] {
-        ("cause", Arg::Nested(d)) => assert_eq!(d.severity(), Severity::Warning),
+        ("cause", Arg::Nested(d)) => assert_eq!(d.severity(), Severity::Warn),
         other => panic!("{other:?}"),
     }
 }

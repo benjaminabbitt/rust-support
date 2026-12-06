@@ -3,9 +3,10 @@
 use serde_json::Value;
 use tidemark::Registry;
 
+use crate::document::Wire;
 use crate::v0::V0;
 use crate::versions::{stamp, Stamp};
-use crate::{Degraded, Diag, Versions, View};
+use crate::{Degraded, Diag, Document, Versions, View};
 
 /// What one piece of an error stream is.
 #[derive(Debug, PartialEq)]
@@ -24,6 +25,7 @@ pub enum Read {
 /// before it, to version 1) and what loads each.
 pub struct Reader {
     versions: Versions<Diag>,
+    documents: Versions<Wire>,
 }
 
 impl Default for Reader {
@@ -37,16 +39,49 @@ impl Reader {
     /// `Line::TIDEMARK` (a test holds the two together).
     pub const TIDEMARK: u32 = 1;
 
+    /// The version of the envelope this reads: presentation's
+    /// `Envelope::TIDEMARK` (a test holds the two together).
+    pub const ENVELOPE_TIDEMARK: u32 = 1;
+
     pub fn new() -> Reader {
         let registry = Registry::<Diag>::builder(0, Reader::TIDEMARK)
             .forward::<V0, Diag>(0)
             .build()
             .expect("the line's registry is one step, version 0 to 1");
+        let documents =
+            Registry::<Wire>::builder(Reader::ENVELOPE_TIDEMARK, Reader::ENVELOPE_TIDEMARK)
+                .build()
+                .expect("the envelope's registry is its one version");
         Reader {
             versions: Versions::new(registry)
                 .load::<V0>(0)
                 .load::<Diag>(Reader::TIDEMARK),
+            documents: Versions::new(documents).load::<Wire>(Reader::ENVELOPE_TIDEMARK),
         }
+    }
+
+    /// `value` as the document a command prints (presentation's
+    /// `Envelope`): `None` where it is not one this reader reads, a version
+    /// it does not read included. Its notes and error are read as lines.
+    pub fn document(&self, value: Value) -> Option<Document> {
+        let Stamp::Version(version) = stamp(&value) else {
+            return None;
+        };
+        let wire = self.documents.read(version, &value).ok()?.object;
+        Some(Document {
+            source: wire.source,
+            type_name: wire.type_name,
+            value: wire.value,
+            notes: wire
+                .notes
+                .into_iter()
+                .map(|note| self.value(note))
+                .collect(),
+            error: wire
+                .error
+                .filter(|error| !error.is_null())
+                .map(|error| self.value(error)),
+        })
     }
 
     /// `text`, one line (a trailing newline is not part of it), or one whole

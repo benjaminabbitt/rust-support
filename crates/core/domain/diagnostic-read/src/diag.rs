@@ -21,7 +21,7 @@ pub struct Diag {
     pub source: Option<String>,
     pub message: String,
     pub code: String,
-    #[serde(deserialize_with = "level")]
+    #[serde(rename = "severity_text", deserialize_with = "level")]
     pub level: Severity,
     /// Tags in tagma's spelling.
     #[serde(default)]
@@ -32,7 +32,7 @@ pub struct Diag {
     /// The same problem across runs.
     #[serde(default)]
     pub fingerprint: Option<String>,
-    /// What goes with it: related diagnostics, the fix as a `help`, refusals.
+    /// What goes with it: related diagnostics, the fix as an `INFO` child, refusals.
     #[serde(default)]
     pub children: Vec<DiagChild>,
     /// The text form the line carried, without colour.
@@ -53,7 +53,7 @@ pub struct DiagChild {
     /// `None` of a fix.
     #[serde(default)]
     pub code: Option<String>,
-    #[serde(deserialize_with = "level")]
+    #[serde(rename = "severity_text", deserialize_with = "level")]
     pub level: Severity,
     #[serde(default)]
     pub children: Vec<DiagChild>,
@@ -100,10 +100,10 @@ impl Diag {
     }
 }
 
-/// A level word of the current line.
+/// A `severity_text` of the current line.
 fn level<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Severity, D::Error> {
     let word = String::deserialize(deserializer)?;
-    Severity::parse(&word).ok_or_else(|| serde::de::Error::custom(format!("level {word}")))
+    Severity::parse(&word).ok_or_else(|| serde::de::Error::custom(format!("severity_text {word}")))
 }
 
 #[cfg(test)]

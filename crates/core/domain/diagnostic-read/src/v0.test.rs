@@ -45,7 +45,7 @@ fn test_a_fix_is_a_help_child_and_a_refusal_an_error_child_with_its_own_fix() {
     };
     assert_eq!(
         (fix.level, fix.code.as_deref(), fix.message.as_str()),
-        (Severity::Help, None, "do x")
+        (Severity::Info, None, "do x")
     );
     assert_eq!(
         (
@@ -56,21 +56,21 @@ fn test_a_fix_is_a_help_child_and_a_refusal_an_error_child_with_its_own_fix() {
         (Severity::Error, Some("r"), "rm")
     );
     assert_eq!(refusal.children.len(), 1);
-    assert_eq!(refusal.children[0].level, Severity::Help);
+    assert_eq!(refusal.children[0].level, Severity::Info);
     assert_eq!(refusal.children[0].message, "do y");
 }
 
 #[test]
 fn test_a_notice_is_a_warning_said_by_its_program_with_its_remedy_as_help() {
     let diag = diag(r#"{"prog":"p","code":"p-n","warning":"careful","remedy":"stop"}"#);
-    assert_eq!(diag.level, Severity::Warning);
+    assert_eq!(diag.level, Severity::Warn);
     assert_eq!(diag.source.as_deref(), Some("p"));
     assert_eq!(diag.code, "p-n");
     assert_eq!(diag.message, "careful");
     assert!(diag.ext.args.is_empty());
     assert_eq!(diag.children.len(), 1);
     assert_eq!(diag.children[0].message, "stop");
-    assert_eq!(diag.children[0].level, Severity::Help);
+    assert_eq!(diag.children[0].level, Severity::Info);
 }
 
 #[test]

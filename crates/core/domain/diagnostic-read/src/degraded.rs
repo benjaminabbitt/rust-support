@@ -17,7 +17,7 @@ pub struct Degraded {
 }
 
 /// What a line of any version says, as rustc's diagnostics do: `message`,
-/// `code`, `level`, `children` and `rendered`, and the program that said it.
+/// `code`, `severity_text`, `children` and `rendered`, and the program that said it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct View {
     pub source: Option<String>,
@@ -41,7 +41,7 @@ impl View {
             source: text("source"),
             message,
             code: object.get("code").and_then(code_of),
-            level: text("level").and_then(|word| Severity::parse(&word)),
+            level: text("severity_text").and_then(|word| Severity::parse(&word)),
             children: object
                 .get("children")
                 .and_then(Value::as_array)

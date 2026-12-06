@@ -96,15 +96,15 @@ fn test_every_level_has_its_own_text_presentation_symbol() {
 #[test]
 fn test_the_symbols_are_the_log_symbols_convention() {
     assert_eq!(Style::symbol(Severity::Error), "\u{2716}\u{FE0E}");
-    assert_eq!(Style::symbol(Severity::Warning), "\u{26A0}\u{FE0E}");
-    assert_eq!(Style::symbol(Severity::Note), "\u{2139}\u{FE0E}");
+    assert_eq!(Style::symbol(Severity::Warn), "\u{26A0}\u{FE0E}");
+    assert_eq!(Style::symbol(Severity::Info), "\u{2139}\u{FE0E}");
 }
 
 // An emoji-presentation glyph (U+1F41B and its kind) draws in colour whatever
 // the terminal's palette says, and outside the first 64K code points.
 #[test]
 fn test_the_bug_symbol_is_a_text_glyph_not_an_emoji() {
-    let symbol = Style::symbol(Severity::Bug);
+    let symbol = Style::symbol(Severity::Fatal);
     let glyph = symbol.chars().next().expect("a glyph");
     assert!(
         (glyph as u32) < 0x1_0000,

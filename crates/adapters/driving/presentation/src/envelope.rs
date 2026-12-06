@@ -1,74 +1,86 @@
-//! A diagnostic as JSON.
+//! The one document a command prints under a structured format.
 
-use coded_diagnostic::{Arg, Diagnostic};
-use serde::ser::{SerializeMap, Serializer};
-use serde::Serialize;
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 
-use crate::Catalog;
+use crate::line::Line;
 
-/// A diagnostic as JSON, its fields in this order:
-///
-/// ```json
-/// {"code": "demo-application-gave-up",
-///  "args": {"attempts": 10, "error": {"code": "...", "args": {}, "message": "..."}},
-///  "message": "gave up after 10 attempts: ..."}
-/// ```
-///
-/// `args` keeps the diagnostic's own order and is `{}` when it has none; a
-/// nested cause is an envelope.
-#[derive(Serialize, Clone, Debug)]
-pub struct Envelope {
-    code: String,
-    args: Args,
-    message: String,
+/// A value that says what it is: the name of its schema, written as the
+/// envelope's `type`. A message of a protobuf schema answers its full name
+/// (`acme.v2.Trust`); a plain struct a declared, versioned one
+/// (`acme.cli.v1.CleanReport`).
+pub trait Typed {
+    const TYPE: &'static str;
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Args(Vec<(String, Value)>);
+/// The value a failure has not got.
+pub enum NoValue {}
 
-#[derive(Serialize, Clone, Debug)]
-#[serde(untagged)]
-enum Value {
-    Int(i64),
-    Uint(u64),
-    Str(String),
-    Nested(Box<Envelope>),
+impl Serialize for NoValue {
+    fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        match *self {}
+    }
 }
 
-impl Envelope {
-    pub(crate) fn of(catalog: &Catalog, d: &dyn Diagnostic) -> Envelope {
+/// Everything one invocation says, as one document, its fields in this
+/// order: `tidemark` ([`Envelope::TIDEMARK`], the version of this shape),
+/// `source` (the program), `type` (the value's [`Typed::TYPE`], `null` on a
+/// failure), `value` (`null` on a failure), `notes` (a [`Line`] each,
+/// always present, `[]` when there are none) and `error` (`null`, or the
+/// [`Line`] the command ends with, its fix and refusals its children).
+///
+/// A preview is an answer with a note: an `INFO` line coded
+/// `<program>-previewed` with the arg `apply_command`. The code belongs to
+/// the program's own catalog, so none is spelled here.
+pub struct Envelope<'a, T> {
+    source: &'a str,
+    type_name: Option<&'static str>,
+    value: Option<&'a T>,
+    notes: &'a [Line],
+    error: Option<&'a Line>,
+}
+
+impl<T> Envelope<'_, T> {
+    /// The version of the envelope's own shape, written as `tidemark`.
+    pub const TIDEMARK: tidemark::Version = 1;
+}
+
+impl<'a, T: Typed> Envelope<'a, T> {
+    /// An answer: `value`, with the `notes` said on the way.
+    pub fn answer(source: &'a str, value: &'a T, notes: &'a [Line]) -> Envelope<'a, T> {
         Envelope {
-            code: d.code().to_string(),
-            args: args_of(catalog, d),
-            message: catalog.message(d),
+            source,
+            type_name: Some(T::TYPE),
+            value: Some(value),
+            notes,
+            error: None,
         }
     }
 }
 
-/// `d`'s args in its own order, a nested cause an envelope.
-pub(crate) fn args_of(catalog: &Catalog, d: &dyn Diagnostic) -> Args {
-    let args = d
-        .args()
-        .into_iter()
-        .map(|(name, arg)| {
-            let value = match arg {
-                Arg::Int(n) => Value::Int(n),
-                Arg::Uint(n) => Value::Uint(n),
-                Arg::Str(s) => Value::Str(s),
-                Arg::Nested(cause) => Value::Nested(Box::new(Envelope::of(catalog, &*cause))),
-            };
-            (name.to_string(), value)
-        })
-        .collect();
-    Args(args)
+impl<'a> Envelope<'a, NoValue> {
+    /// A failure: no value and no type, the `notes` said on the way and
+    /// `error`, the line the command ends with.
+    pub fn failure(source: &'a str, notes: &'a [Line], error: &'a Line) -> Envelope<'a, NoValue> {
+        Envelope {
+            source,
+            type_name: None,
+            value: None,
+            notes,
+            error: Some(error),
+        }
+    }
 }
 
-impl Serialize for Args {
+impl<T: Serialize> Serialize for Envelope<'_, T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (name, value) in &self.0 {
-            map.serialize_entry(name, value)?;
-        }
+        let mut map = serializer.serialize_map(Some(6))?;
+        map.serialize_entry("tidemark", &Envelope::<T>::TIDEMARK)?;
+        map.serialize_entry("source", self.source)?;
+        map.serialize_entry("type", &self.type_name)?;
+        map.serialize_entry("value", &self.value)?;
+        map.serialize_entry("notes", self.notes)?;
+        map.serialize_entry("error", &self.error)?;
         map.end()
     }
 }

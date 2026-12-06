@@ -56,8 +56,8 @@ fn test_a_newer_line_degrades_to_its_rustc_like_view_keeping_the_line() {
         "source": "demo",
         "message": "it broke",
         "code": {"code": "demo-broke", "explanation": null},
-        "level": "fatal",
-        "children": [{"message": "mend it", "code": null, "level": "help", "extra": 1}],
+        "severity_text": "CATASTROPHIC",
+        "children": [{"message": "mend it", "code": null, "severity_text": "INFO", "extra": 1}],
         "rendered": "demo: error: it broke\n",
         "ext": {"tidemark": 2, "args": []},
         "brand_new": true
@@ -78,7 +78,7 @@ fn test_a_newer_line_degrades_to_its_rustc_like_view_keeping_the_line() {
                 source: None,
                 message: "mend it".into(),
                 code: None,
-                level: Some(Severity::Help),
+                level: Some(Severity::Info),
                 children: Vec::new(),
                 rendered: None,
             }],
@@ -100,7 +100,7 @@ fn test_a_newer_line_is_degraded_even_when_it_fits_the_current_shape() {
 #[test]
 fn test_a_line_of_the_current_version_with_a_level_word_added_since_degrades() {
     let mut value = current_value();
-    value["level"] = json!("fatal");
+    value["severity_text"] = json!("CATASTROPHIC");
     let degraded = degraded(Reader::new().value(value));
     assert_eq!(degraded.tidemark, Some(1));
     assert_eq!(degraded.view.level, None);
@@ -112,14 +112,14 @@ fn test_a_rustc_diagnostic_with_no_tidemark_degrades_to_its_view() {
     let rustc = json!({
         "message": "unused variable",
         "code": {"code": "unused_variables", "explanation": null},
-        "level": "warning",
+        "severity_text": "WARN",
         "spans": [],
         "children": [],
         "rendered": "warning: unused variable\n"
     });
     let degraded = degraded(Reader::new().value(rustc));
     assert_eq!(degraded.tidemark, None);
-    assert_eq!(degraded.view.level, Some(Severity::Warning));
+    assert_eq!(degraded.view.level, Some(Severity::Warn));
     assert_eq!(degraded.view.code.as_deref(), Some("unused_variables"));
 }
 
@@ -173,7 +173,7 @@ fn test_a_current_line_literal_reads_as_current_with_its_fields() {
     assert_eq!(diag.code, "demo-broke");
     assert_eq!(diag.level, Severity::Error);
     assert_eq!(diag.ext.args["path"], json!("/db"));
-    assert_eq!(diag.children[0].level, Severity::Help);
+    assert_eq!(diag.children[0].level, Severity::Info);
     assert_eq!(diag.children[0].code, None);
     assert_eq!(diag.ext.tidemark, Some(1));
     assert_eq!(diag.from, 1);

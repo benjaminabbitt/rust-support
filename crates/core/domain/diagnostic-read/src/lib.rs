@@ -21,6 +21,7 @@
 
 mod degraded;
 mod diag;
+mod document;
 mod extension;
 mod reader;
 #[cfg(test)]
@@ -30,6 +31,7 @@ mod versions;
 
 pub use degraded::{Degraded, View};
 pub use diag::{Diag, DiagChild, DiagExt};
+pub use document::Document;
 pub use extension::ExtRead;
 pub use reader::{Read, Reader, Stream};
 pub use versions::Versions;

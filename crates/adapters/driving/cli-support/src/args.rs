@@ -1,38 +1,6 @@
-//! Reading arguments and writing answers.
-
-use std::io::{self, Write};
+//! Reading arguments.
 
 use clap::{Arg, ArgAction, ArgMatches};
-use presentation::{write_json, Format};
-use serde::Serialize;
-
-use crate::Failure;
-
-/// Write `value` as json, or `text` as words, by `format`.
-pub fn emit<T: Serialize>(
-    format: Format,
-    out: &mut dyn Write,
-    value: &T,
-    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> io::Result<()> {
-    match format {
-        Format::Text => text(out),
-        // Every structured format is written as JSON here: this function
-        // writes content, which `Render` and `write_entry` give other forms.
-        _ => write_json(out, value),
-    }
-}
-
-/// [`emit`], with a write that fails made into the [`Failure`] `fault` says.
-pub fn emit_or<T: Serialize>(
-    format: Format,
-    out: &mut dyn Write,
-    value: &T,
-    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    fault: impl FnOnce(io::Error) -> Failure,
-) -> Result<(), Failure> {
-    emit(format, out, value, text).map_err(fault)
-}
 
 /// Whether the flag `name` was given (false for a name the command lacks).
 pub fn flag(matches: &ArgMatches, name: &str) -> bool {

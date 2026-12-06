@@ -17,6 +17,10 @@ coded-diagnostic.workspace = true
 fnv-hash.workspace = true
 # The id and the trace context a line carries.
 occurrence.workspace = true
+# tidemark is the family's versioning registry (owner: every version and
+# migration goes through tidemark): the version a line and an envelope are
+# stamped with.
+tidemark.workspace = true
 # Fluent's standard runtime and its language ids: the catalogs' renderer.
 fluent-bundle.workspace = true
 unic-langid.workspace = true
@@ -34,8 +38,6 @@ serde-saphyr = { workspace = true, features = ["serialize"], optional = true }
 [dev-dependencies]
 # What the lines this crate writes read as: the reader's tests of them.
 diagnostic-read.workspace = true
-# The registry of an application's extension those tests read through.
-tidemark.workspace = true
 # The catalog test reads this crate's catalog's messages and variables.
 fluent-syntax.workspace = true
 # A deterministic mint for the lines' ids and traces.

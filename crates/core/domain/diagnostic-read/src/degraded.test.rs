@@ -8,7 +8,7 @@ use super::View;
 #[test]
 fn test_a_view_needs_an_object_with_a_string_message() {
     assert_eq!(View::of(&json!("text")), None);
-    assert_eq!(View::of(&json!({"level": "error"})), None);
+    assert_eq!(View::of(&json!({"severity_text": "ERROR"})), None);
     assert_eq!(View::of(&json!({"message": 3})), None);
 }
 
@@ -47,11 +47,12 @@ fn test_a_code_is_a_string_or_a_rustc_codes_code_and_nothing_else() {
 #[test]
 fn test_a_level_is_a_word_this_reader_knows_and_otherwise_none() {
     let level = |value| {
-        View::of(&json!({"message": "m", "level": value}))
+        View::of(&json!({"message": "m", "severity_text": value}))
             .unwrap()
             .level
     };
-    assert_eq!(level(json!("bug")), Some(Severity::Bug));
+    assert_eq!(level(json!("FATAL")), Some(Severity::Fatal));
+    assert_eq!(level(json!("bug")), None);
     assert_eq!(level(json!("fatal")), None);
     assert_eq!(level(json!(1)), None);
 }
@@ -61,8 +62,8 @@ fn test_children_are_views_and_a_child_that_has_no_message_is_left_out() {
     let view = View::of(&json!({
         "message": "m",
         "children": [
-            {"message": "a", "level": "help", "children": [{"message": "deep"}]},
-            {"level": "note"},
+            {"message": "a", "severity_text": "INFO", "children": [{"message": "deep"}]},
+            {"severity_text": "INFO"},
             "stray",
             {"message": "b"}
         ]
@@ -71,7 +72,7 @@ fn test_children_are_views_and_a_child_that_has_no_message_is_left_out() {
     let messages: Vec<&str> = view.children.iter().map(|c| c.message.as_str()).collect();
     assert_eq!(messages, ["a", "b"]);
     assert_eq!(view.children[0].children[0].message, "deep");
-    assert_eq!(view.children[0].level, Some(Severity::Help));
+    assert_eq!(view.children[0].level, Some(Severity::Info));
 }
 
 #[test]

@@ -10,13 +10,15 @@ use occurrence::OccurrenceId;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
+use crate::ext::ExtAt;
 pub use crate::ext::{Bug, Ext, Extension, Rustc, Span, SpanText, TraceContext, RESERVED};
 use crate::{Fingerprint, Style};
 
 /// A diagnostic as it is written on the error stream, its fields in this
 /// order: `tidemark` (the line's version, [`Line::TIDEMARK`]), `source`
-/// (the program), `message`, `code` (a string), `level` (`help`, `note`,
-/// `warning`, `error` or `bug`), `tags`, `id` (the occurrence, left out
+/// (the program), `message`, `code` (a string), `severity_text` and
+/// `severity_number` (OpenTelemetry's: `INFO` 9, `WARN` 13, `ERROR` 17,
+/// `FATAL` 21 ...; a defect in the program is `FATAL`, tagged `bug`), `tags`, `id` (the occurrence, left out
 /// when there is none), `fingerprint` (left out when the diagnostic names
 /// no identity), `children`, `rendered` and `ext`. There is no `spans`:
 /// spans are rustc's and live in `ext.rustc`.
@@ -41,9 +43,10 @@ pub struct Line {
     pub ext: Ext,
 }
 
-/// A diagnostic that goes with another (a related one, a fix as a `help`,
+/// A diagnostic that goes with another (a related one, a fix as an `INFO` child,
 /// a refusal), in rustc's child shape without spans: `message`, `code`
-/// (`null` for a fix), `level`, `children`, `rendered` (`null`).
+/// (`null` for a fix), `severity_text`, `severity_number`, `children`,
+/// `rendered` (`null`).
 #[derive(Clone, Debug)]
 pub struct Child {
     pub message: String,
@@ -55,7 +58,7 @@ pub struct Child {
 
 impl Line {
     /// The version of the line's shape, written as `tidemark`.
-    pub const TIDEMARK: u32 = 1;
+    pub const TIDEMARK: tidemark::Version = 1;
 
     /// The text form of the line in `style`: `source: level: message`, a
     /// bug's report and each child indented under it.
@@ -85,8 +88,12 @@ impl Line {
 /// The level's word, with its symbol and colour where the style has them.
 fn level_tag(level: Severity, style: Style) -> String {
     let word = match level {
-        Severity::Bug => "internal error",
-        other => other.as_str(),
+        Severity::Trace => "trace",
+        Severity::Debug => "debug",
+        Severity::Info => "note",
+        Severity::Warn => "warning",
+        Severity::Fatal => "internal error",
+        _ => "error",
     };
     if !style.color {
         return word.to_string();
@@ -145,7 +152,8 @@ impl Serialize for Line {
         map.serialize_entry("source", &self.source)?;
         map.serialize_entry("message", &self.message)?;
         map.serialize_entry("code", &self.code)?;
-        map.serialize_entry("level", &Shown(&self.level))?;
+        map.serialize_entry("severity_text", self.level.as_str())?;
+        map.serialize_entry("severity_number", &self.level.number())?;
         map.serialize_entry("tags", &self.tags)?;
         if let Some(id) = &self.id {
             map.serialize_entry("id", &Shown(id))?;
@@ -155,17 +163,18 @@ impl Serialize for Line {
         }
         map.serialize_entry("children", &self.children)?;
         map.serialize_entry("rendered", &self.rendered)?;
-        map.serialize_entry("ext", &self.ext)?;
+        map.serialize_entry("ext", &ExtAt(&self.ext, self.level))?;
         map.end()
     }
 }
 
 impl Serialize for Child {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(5))?;
+        let mut map = serializer.serialize_map(Some(6))?;
         map.serialize_entry("message", &self.message)?;
         map.serialize_entry("code", &self.code)?;
-        map.serialize_entry("level", &Shown(&self.level))?;
+        map.serialize_entry("severity_text", self.level.as_str())?;
+        map.serialize_entry("severity_number", &self.level.number())?;
         map.serialize_entry("children", &self.children)?;
         map.serialize_entry("rendered", &self.rendered)?;
         map.end()

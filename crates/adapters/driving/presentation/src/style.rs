@@ -43,23 +43,24 @@ impl Style {
     /// presentation.
     pub fn symbol(level: Severity) -> &'static str {
         match level {
-            Severity::Help => "\u{2192}\u{FE0E}",
-            Severity::Note => "\u{2139}\u{FE0E}",
-            Severity::Warning => "\u{26A0}\u{FE0E}",
-            Severity::Bug => "\u{2620}\u{FE0E}",
+            Severity::Trace => "\u{00B7}\u{FE0E}",
+            Severity::Debug => "\u{2192}\u{FE0E}",
+            Severity::Info => "\u{2139}\u{FE0E}",
+            Severity::Warn => "\u{26A0}\u{FE0E}",
+            Severity::Fatal => "\u{2620}\u{FE0E}",
             _ => "\u{2716}\u{FE0E}",
         }
     }
 
     /// The ANSI parameters that colour `level`'s word: bold, in rustc's
-    /// colours (red errors, yellow warnings, green notes, cyan help) and
-    /// magenta for a bug.
+    /// colours (red errors, yellow warnings, green info, cyan trace and debug) and
+    /// magenta for a fatal defect.
     pub(crate) fn sgr(level: Severity) -> &'static str {
         match level {
-            Severity::Help => "1;36",
-            Severity::Note => "1;32",
-            Severity::Warning => "1;33",
-            Severity::Bug => "1;35",
+            Severity::Trace | Severity::Debug => "1;36",
+            Severity::Info => "1;32",
+            Severity::Warn => "1;33",
+            Severity::Fatal => "1;35",
             _ => "1;31",
         }
     }

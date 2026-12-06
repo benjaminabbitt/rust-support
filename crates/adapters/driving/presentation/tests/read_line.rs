@@ -99,7 +99,7 @@ fn test_the_fix_a_line_carries_reads_as_a_help_child_without_a_code() {
     assert_eq!(diag.children.len(), 1);
     assert_eq!(diag.children[0].message, "mend /db");
     assert_eq!(diag.children[0].code, None);
-    assert_eq!(diag.children[0].level, Severity::Help);
+    assert_eq!(diag.children[0].level, Severity::Info);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn test_every_level_the_writer_says_reads_back() {
 #[test]
 fn test_a_bug_and_a_rustc_ext_read_as_values() {
     let mut said = line();
-    said.level = Severity::Bug;
+    said.level = Severity::Fatal;
     said.ext = std::mem::take(&mut said.ext)
         .with_bug(Bug {
             version: "1.2.3".into(),
@@ -190,7 +190,7 @@ fn test_the_text_form_of_an_entry_is_text() {
 #[test]
 fn test_a_stream_of_entries_the_writer_wrote_reads_every_entry() {
     let mut out = Vec::new();
-    for level in [Severity::Note, Severity::Warning, Severity::Error] {
+    for level in [Severity::Info, Severity::Warn, Severity::Error] {
         let mut said = line();
         said.level = level;
         write_entry(&mut out, Format::Json, &said).unwrap();
@@ -200,7 +200,7 @@ fn test_a_stream_of_entries_the_writer_wrote_reads_every_entry() {
         .stream(&text)
         .map(|read| current(read).level)
         .collect();
-    assert_eq!(levels, [Severity::Note, Severity::Warning, Severity::Error]);
+    assert_eq!(levels, [Severity::Info, Severity::Warn, Severity::Error]);
 }
 
 #[test]

@@ -43,7 +43,7 @@ pub struct Envelope {
 /// The step from the shapes before the line to the line: a notice is a
 /// warning said by its program; an envelope names no level and is an error
 /// (so a notice sent as an envelope is read as one: a known loss); a fix
-/// or a remedy is a `help` child without a code, and a refusal an error
+/// or a remedy is an `INFO` child without a code, and a refusal an error
 /// child under it, with its own fix.
 impl TryFrom<V0> for Diag {
     type Error = MigrateError;
@@ -61,7 +61,7 @@ fn from_notice(notice: Notice) -> Diag {
         source: Some(notice.prog),
         message: notice.warning,
         code: notice.code,
-        level: Severity::Warning,
+        level: Severity::Warn,
         children: children_of(notice.remedy, Vec::new()),
         ..bare()
     }
@@ -98,12 +98,12 @@ fn bare() -> Diag {
     }
 }
 
-/// The fix as a `help`, then each refusal as an error.
+/// The fix as an `INFO` child, then each refusal as an error.
 fn children_of(fix: Option<String>, refusals: Vec<Envelope>) -> Vec<DiagChild> {
     let help = fix.filter(|fix| !fix.is_empty()).map(|message| DiagChild {
         message,
         code: None,
-        level: Severity::Help,
+        level: Severity::Info,
         children: Vec::new(),
         rendered: None,
     });

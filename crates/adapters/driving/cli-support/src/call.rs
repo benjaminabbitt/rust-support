@@ -1,13 +1,12 @@
 //! The call a command is run with and the failure it ends in.
 
 use std::backtrace::Backtrace;
-use std::io::{self, Write};
 
 use clap::ArgMatches;
 use coded_diagnostic::Diagnostic;
-use presentation::{Catalog, Format};
+use presentation::Format;
 
-use crate::{Exit, ExitClass, Said, Voice};
+use crate::{Exit, ExitClass};
 
 /// One command, as an adapter is asked to run it. `G` is what the
 /// application adds to every call (its global flags): `()` when it adds
@@ -89,7 +88,7 @@ pub struct Failure {
     pub cause: Box<dyn Diagnostic>,
     pub exit: Exit,
     /// Each reason the command was refused, in the order said; each is
-    /// reported as a failure alone would be ([`say_failure`](crate::say_failure)).
+    /// said as a failure alone would be (`Said::Failure`).
     pub refusals: Vec<Box<dyn Diagnostic>>,
     /// Where it happened, when the failure is a defect in the program
     /// itself ([`Failure::bug`]).
@@ -146,18 +145,5 @@ impl Failure {
     ) -> Failure {
         self.refusals.extend(refusals);
         self
-    }
-
-    /// Say this failure on `err` in `format`, as a [`Voice`] says it
-    /// ([`Said::Failure`]): one entry, its cause with its refusals under
-    /// it. The exit code is the caller's to return ([`Exit::code`]).
-    pub fn say(
-        &self,
-        program: &str,
-        format: Format,
-        catalog: &Catalog,
-        err: &mut dyn Write,
-    ) -> io::Result<()> {
-        Voice::new(program, format, catalog).say(Said::Failure(self), err)
     }
 }
