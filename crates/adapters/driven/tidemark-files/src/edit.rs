@@ -276,13 +276,14 @@ fn first_missing(tree: &Value, path: &DocPath) -> Option<DocPath> {
 }
 
 /// `value` under the keys of `rest`, outermost first; `None` when an index
-/// is among them (a sequence is not made up).
+/// is among them (a sequence is not made up) or a virtual segment (no
+/// stored node is under it).
 fn nest(rest: &[Segment], value: Value) -> Option<Value> {
     rest.iter()
         .rev()
         .try_fold(value, |inner, segment| match segment {
             Segment::Key(key) => Some(Value::Map(vec![(key.clone(), inner)])),
-            Segment::Index(_) => None,
+            Segment::Index(_) | Segment::Virtual(_) => None,
         })
 }
 

@@ -145,6 +145,7 @@ fn step_mut<'a>(item: &'a mut Item, segment: &Segment) -> Option<&'a mut Item> {
         // Not `Item::get_mut`, which inserts what it does not find.
         Segment::Key(key) => item.as_table_like_mut()?.get_mut(key),
         Segment::Index(i) => item.get_mut(*i),
+        Segment::Virtual(_) => None,
     }
 }
 
@@ -357,6 +358,7 @@ fn value_span(doc: &toml_edit::Document<&str>, path: &DocPath) -> Option<Range<u
         item = match segment {
             Segment::Key(key) => item.as_table_like()?.get(key)?,
             Segment::Index(i) => item.get(*i)?,
+            Segment::Virtual(_) => return None,
         };
     }
     item.as_value()?.span()
@@ -507,6 +509,7 @@ impl CommentSyntax for TomlSyntax {
             let next = match segment {
                 Segment::Key(k) => item.as_table_like().and_then(|t| t.get(k)),
                 Segment::Index(i) => item.get(*i),
+                Segment::Virtual(_) => None,
             };
             let Some(next) = next else {
                 return Ok(None);

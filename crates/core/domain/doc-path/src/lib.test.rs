@@ -181,3 +181,86 @@ fn anything_but_a_dot_or_a_bracket_after_a_segment_is_refused() {
     assert_eq!(error("[0]x"), unexpected("[0]x", "x", 3));
     assert_eq!(error("a\\b"), unexpected("a\\b", "\\", 1));
 }
+
+fn virt(name: &str) -> Segment {
+    Segment::Virtual(name.into())
+}
+
+#[test]
+fn a_bare_hash_segment_is_a_virtual_one() {
+    assert_eq!(parsed("#used"), [virt("used")]);
+    assert_eq!(
+        parsed("auth.#used.env"),
+        [key("auth"), virt("used"), key("env")]
+    );
+    assert_eq!(
+        parsed("agents.batch.#engine[0]"),
+        [
+            key("agents"),
+            key("batch"),
+            virt("engine"),
+            Segment::Index(0)
+        ]
+    );
+}
+
+#[test]
+fn a_hash_inside_a_bare_key_is_part_of_the_key() {
+    assert_eq!(parsed("a#b"), [key("a#b")]);
+    assert_eq!(parsed("x.a#b"), [key("x"), key("a#b")]);
+}
+
+#[test]
+fn a_quoted_hash_key_stays_a_key() {
+    assert_eq!(parsed("\"#used\""), [key("#used")]);
+    assert_eq!(parsed("a.\"#used\".b"), [key("a"), key("#used"), key("b")]);
+}
+
+#[test]
+fn a_key_that_starts_with_a_hash_is_written_quoted_and_a_virtual_bare() {
+    assert_eq!(DocPath::key("#used").to_string(), "\"#used\"");
+    assert_eq!(DocPath::key("a#b").to_string(), "a#b");
+    let virtual_path = DocPath::root().child_key("auth").with(virt("used"));
+    assert_eq!(virtual_path.to_string(), "auth.#used");
+    assert_ne!(virtual_path, DocPath::parse("auth.\"#used\"").unwrap());
+}
+
+#[test]
+fn virtual_and_hash_keys_display_back_to_the_text_that_parses_to_the_same_path() {
+    for text in [
+        "#used",
+        "auth.#used.env",
+        "agents.\"a.b\".#engine.auth.#used[2]",
+        "\"#used\"",
+        "a.\"#k\".#v",
+        "a#b",
+    ] {
+        let path = DocPath::parse(text).unwrap();
+        assert_eq!(path.to_string(), text);
+        assert_eq!(text.parse::<DocPath>().unwrap(), path);
+    }
+}
+
+#[test]
+fn a_hash_with_no_name_is_refused_where_it_is() {
+    let empty = |text: &str, at: usize| PathError::EmptyVirtual {
+        path: text.into(),
+        at,
+    };
+    assert_eq!(error("#"), empty("#", 0));
+    assert_eq!(error("a.#"), empty("a.#", 2));
+    assert_eq!(error("a.#.b"), empty("a.#.b", 2));
+    assert_eq!(error("#[0]"), empty("#[0]", 0));
+}
+
+#[test]
+fn a_virtual_name_ends_where_a_bare_key_does() {
+    assert_eq!(
+        error("#a\"b\""),
+        PathError::Unexpected {
+            path: "#a\"b\"".into(),
+            found: "\"".into(),
+            at: 2
+        }
+    );
+}

@@ -30,6 +30,8 @@ pub enum Segment {
     Key(String),
     /// A sequence's item, counted from 0.
     Index(usize),
+    /// A computed node, not a stored one, written `#name` bare.
+    Virtual(String),
 }
 
 /// A path from a document's root: its segments, in order.
@@ -142,6 +144,7 @@ impl fmt::Display for DocPath {
                     write_key(key, f)?;
                 }
                 Segment::Index(n) => write!(f, "[{n}]")?,
+                Segment::Virtual(_) => todo!(),
             }
         }
         Ok(())
