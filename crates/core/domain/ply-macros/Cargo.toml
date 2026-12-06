@@ -1,0 +1,28 @@
+[package]
+name = "ply-macros"
+version = "0.1.0"
+description = "The path! macro of ply, the workspace's one proc-macro crate: a path into a layered configuration parsed at compile time by doc-path's own parser, a {name} captured as one whole key and a #overlay resolved to the overlay const of that name in scope"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+doc-path.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[dev-dependencies]
+# The crate the expansions are checked against: `path!` expands to its
+# `Path`, and a case that compiles is compiled against it. A dev-dependency
+# cycle (ply depends on this crate) cargo allows.
+ply.workspace = true
+mutants.workspace = true
+trybuild.workspace = true
+
+[lints]
+workspace = true

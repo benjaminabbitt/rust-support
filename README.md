@@ -15,8 +15,8 @@ arguments.
 | Crate | Path | Role |
 |---|---|---|
 | `cli-support` | `crates/adapters/driving/cli-support` | the driving edge's shared shims |
-| `config-layers` | `crates/adapters/driven/config-layers` | layered configuration as one object graph: already-upcast tidemark trees merged per key at every depth (a list replaces whole), each node knowing its layer; virtual `#used` and registered overlays read through the same paths (`config-layers` is signatures and tests so far) |
-| `config-layers-macros` | `crates/core/domain/config-layers-macros` | `path!`, the compile-time paths of `config-layers`: the literal parsed by `doc-path` while compiling, `{name}` a whole key, `#env` the const `ENV` in scope; the workspace's one proc-macro crate |
+| `ply` | `crates/adapters/driven/ply` | several plies of configuration (already-upcast tidemark trees) merged per key at every depth into one graph, a list replacing whole, each leaf still traceable to its ply; virtual `#used` and registered overlays read through the same paths; `decode` straight from the graph, `Sourced<T>` for a value and its layer |
+| `ply-macros` | `crates/core/domain/ply-macros` | `path!`, the compile-time paths of `ply`: the literal parsed by `doc-path` while compiling, `{name}` a whole key, `#env` the const `ENV` in scope; the workspace's one proc-macro crate |
 | `process-env` | `crates/root/lib/process-env` | the once-read snapshot of the process environment |
 | `project-dir` | `crates/adapters/driven/project-dir` | the project-root rule over the filesystem seam |
 | `run-within` | `crates/adapters/driven/run-within` | run a program under a deadline: its process tree killed, its output bounded, the wait for it bounded; or a long-lived program on live pipes with no deadline (`run_piped`), its tree ended through a shared handle |

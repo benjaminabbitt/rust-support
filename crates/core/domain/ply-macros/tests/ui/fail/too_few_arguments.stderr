@@ -1,0 +1,5 @@
+error: ply-macros-too-few-arguments: the path has more {} holes than expressions after it at=10
+ --> tests/ui/fail/too_few_arguments.rs:5:19
+  |
+5 |     let _ = path!("agents.{}.{}", "batch");
+  |                   ^^^^^^^^^^^^^^

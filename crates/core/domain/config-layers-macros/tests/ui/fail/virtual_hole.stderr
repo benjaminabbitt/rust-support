@@ -1,5 +1,0 @@
-error: config-layers-macros-hole-not-whole-segment: a hole is a whole bare key (agents.{name}), never a piece of one at=13
- --> tests/ui/fail/virtual_hole.rs:6:19
-  |
-6 |     let _ = path!("agents.batch.#{name}");
-  |                   ^^^^^^^^^^^^^^^^^^^^^^

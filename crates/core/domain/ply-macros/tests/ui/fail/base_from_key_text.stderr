@@ -1,0 +1,13 @@
+error[E0308]: arguments to this method are incorrect
+  --> tests/ui/fail/base_from_key_text.rs:10:10
+   |
+10 |         .base_from_key("engine", "engines");
+   |          ^^^^^^^^^^^^^ --------  --------- expected `Path`, found `&str`
+   |                        |
+   |                        expected `Path`, found `&str`
+   |
+note: method defined here
+  --> $WORKSPACE/crates/adapters/driven/ply/src/builder.rs
+   |
+   |     pub fn base_from_key(self, key: Path, siblings: Path) -> GraphBuilder {
+   |            ^^^^^^^^^^^^^
