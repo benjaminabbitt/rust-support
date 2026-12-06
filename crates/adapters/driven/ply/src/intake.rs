@@ -443,7 +443,7 @@ pub struct IntakeLayer {
     /// What [`Graph::layer_name`](crate::Graph::layer_name) says of it: the
     /// plain role, or for a file the rendered path.
     pub shown: String,
-    /// The file's full absolute path, as given: what to open. `None` for a
+    /// The file's full absolute path, resolved: what to open. `None` for a
     /// layer that is no file.
     pub path: Option<PathBuf>,
 }
@@ -494,7 +494,7 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
     if let Some(defaults) = defaults {
         stack.add(DEFAULT, DEFAULT.to_string(), None, defaults);
     }
-    stack.add_files(files, filter, &mut errors);
+    stack.add_files(files, env, filter, &mut errors);
     let below = merged(&stack.layers);
     let from_env = env_layer(env, &env_rules, &below, coerce);
     let from_flags = overrides_layer(config_set, coerce);
@@ -540,38 +540,34 @@ impl Stack {
     fn add_files(
         &mut self,
         files: Vec<FileLayer>,
+        env: &EnvSnapshot,
         filter: &mut LayerFilter<'_>,
         errors: &mut Vec<IntakeError>,
     ) {
+        // Paths are made absolute before anything else: what a layer stores,
+        // what is trimmed and what is shown is the resolved path.
+        let cwd = env.cwd();
+        let resolved: Vec<Result<PathBuf, String>> =
+            files.iter().map(|f| resolve(&f.path, &cwd)).collect();
         // Every file of the intake is shown against all the others, the ones
-        // that are absent and the ones refused included, so an error and an
-        // origin name a file alike.
-        let absolute: Vec<&FsPath> = files
-            .iter()
-            .map(|f| f.path.as_path())
-            .filter(|p| p.is_absolute())
-            .collect();
-        let mut rendered = render_files(&absolute).into_iter();
-        let shown: Vec<String> = files
-            .iter()
-            .map(|f| {
-                if f.path.is_absolute() {
-                    rendered.next().unwrap_or_default()
-                } else {
-                    f.path.display().to_string()
-                }
-            })
-            .collect();
+        // that are absent included, so an error and an origin name a file
+        // alike.
+        let found: Vec<&FsPath> = resolved.iter().filter_map(|r| r.as_deref().ok()).collect();
+        let mut rendered = render_files(&found).into_iter();
         let mut roles: Vec<String> = Vec::new();
-        for (file, path) in files.into_iter().zip(shown) {
-            if !file.path.is_absolute() {
-                errors.push(IntakeError::LayerPathUnresolved {
-                    layer: file.role,
-                    path,
-                    reason: String::new(),
-                });
-                continue;
-            }
+        for (file, resolved) in files.into_iter().zip(resolved) {
+            let absolute = match resolved {
+                Ok(absolute) => absolute,
+                Err(reason) => {
+                    errors.push(IntakeError::LayerPathUnresolved {
+                        layer: file.role,
+                        path: file.path.display().to_string(),
+                        reason,
+                    });
+                    continue;
+                }
+            };
+            let path = rendered.next().unwrap_or_default();
             let Some(mut tree) = file.tree else {
                 if file.required {
                     errors.push(IntakeError::RequiredLayerMissing {
@@ -591,10 +587,22 @@ impl Stack {
                 continue;
             }
             filter(&file.role, &mut tree);
-            self.add(&file.role, path, Some(file.path.clone()), tree);
+            self.add(&file.role, path, Some(absolute), tree);
             roles.push(file.role);
         }
     }
+}
+
+/// `path` made absolute against the current directory `cwd`, lexically: no
+/// file is touched and no link followed, so a file that is not there still
+/// resolves. `Err` is the system's reason.
+fn resolve(path: &FsPath, cwd: &std::io::Result<PathBuf>) -> Result<PathBuf, String> {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.as_ref().map_err(ToString::to_string)?.join(path)
+    };
+    std::path::absolute(joined).map_err(|e| e.to_string())
 }
 
 /// How the file layers are shown to a person: THE one place, so the format
