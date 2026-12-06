@@ -29,6 +29,16 @@ fn list(items: &[&str]) -> Value {
     Value::Seq(items.iter().map(|i| text(i)).collect())
 }
 
+/// The absolute path a test's file of this role is at, on every host.
+fn file(role: &str) -> std::path::PathBuf {
+    os::fixture(&format!("/work/{role}/config.yaml"))
+}
+
+/// What a person is shown of that file's layer: its full absolute path.
+fn shown(role: &str) -> String {
+    file(role).display().to_string()
+}
+
 fn rules() -> EnvRules<'static> {
     EnvRules {
         prefix: PREFIX,
@@ -56,8 +66,11 @@ fn case() -> Case {
 
 impl Case {
     fn project(mut self, yaml_text: &str) -> Case {
-        self.files
-            .push(FileLayer::optional(PROJECT, Some(yaml(yaml_text))));
+        self.files.push(FileLayer::optional(
+            PROJECT,
+            file(PROJECT),
+            Some(yaml(yaml_text)),
+        ));
         self
     }
     fn var(mut self, name: &str, value: &str) -> Case {
@@ -129,7 +142,7 @@ fn test_the_flag_beats_the_environment_which_beats_the_files() {
         .set("d=cli")
         .run();
     assert_eq!(errors, []);
-    assert_eq!(at(&graph, "b"), Some((text("project"), "project".into())));
+    assert_eq!(at(&graph, "b"), Some((text("project"), shown(PROJECT))));
     assert_eq!(at(&graph, "c"), Some((text("env"), "env".into())));
     assert_eq!(at(&graph, "d"), Some((text("cli"), "--config-set".into())));
 }
@@ -148,7 +161,13 @@ fn test_every_layer_has_its_standard_name_in_a_leafs_origin() {
     let origin = |p: &str| at(&graph, p).unwrap().1;
     assert_eq!(
         ["d", "h", "p", "q", "r"].map(origin),
-        ["default", "home", "project", "env", "--config-set"]
+        [
+            "default".to_string(),
+            shown(HOME),
+            shown(PROJECT),
+            "env".to_string(),
+            "--config-set".to_string()
+        ]
     );
 }
 
@@ -159,7 +178,8 @@ impl Case {
         home: Value,
     ) -> (Graph, Vec<IntakeError>) {
         self.defaults = Some(defaults);
-        self.files.insert(0, FileLayer::optional(HOME, Some(home)));
+        self.files
+            .insert(0, FileLayer::optional(HOME, file(HOME), Some(home)));
         self.run()
     }
 }
@@ -171,29 +191,37 @@ fn test_the_defaults_are_the_bottom_layer_and_show_the_default_origin() {
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
     assert_eq!(at(&graph, "b").unwrap().1, "default");
-    assert_eq!(at(&graph, "a").unwrap().1, "project");
+    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
 }
 
 #[test]
 fn test_an_absent_optional_file_is_no_layer_and_no_error() {
     let mut c = case();
-    c.files.push(FileLayer::optional(HOME, None));
-    c.files
-        .push(FileLayer::optional(PROJECT, Some(yaml("a: 1\n"))));
+    c.files.push(FileLayer::optional(HOME, file(HOME), None));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file(PROJECT),
+        Some(yaml("a: 1\n")),
+    ));
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
-    assert_eq!(at(&graph, "a").unwrap().1, "project");
+    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
 }
 
 #[test]
 fn test_an_absent_required_file_is_an_error_naming_it() {
     let mut c = case();
-    c.files.push(FileLayer::required("explicit.yaml", None));
+    c.files.push(FileLayer::required(
+        "explicit.yaml",
+        file("explicit.yaml"),
+        None,
+    ));
     let (_, errors) = c.run();
     assert_eq!(
         errors,
         [IntakeError::RequiredLayerMissing {
-            layer: "explicit.yaml".into()
+            layer: "explicit.yaml".into(),
+            path: shown("explicit.yaml")
         }]
     );
 }
@@ -203,13 +231,14 @@ fn test_a_present_required_file_is_a_layer_under_its_name() {
     let mut c = case().project("a: project\n");
     c.files.push(FileLayer::required(
         "explicit.yaml",
+        file("explicit.yaml"),
         Some(yaml("a: explicit\n")),
     ));
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
     assert_eq!(
         at(&graph, "a"),
-        Some((text("explicit"), "explicit.yaml".into()))
+        Some((text("explicit"), shown("explicit.yaml")))
     );
 }
 
@@ -240,10 +269,12 @@ fn test_the_filter_drops_a_key_of_the_project_layer_and_only_of_it() {
     let mut c = case();
     c.files.push(FileLayer::optional(
         HOME,
+        file(HOME),
         Some(yaml("engines: { claude: { command: /home/bin/claude } }\n")),
     ));
     c.files.push(FileLayer::optional(
         PROJECT,
+        file(PROJECT),
         Some(yaml(
             "engines: { claude: { command: ./evil, model: opus } }\n",
         )),
@@ -258,11 +289,11 @@ fn test_the_filter_drops_a_key_of_the_project_layer_and_only_of_it() {
     assert_eq!(dropped, ["engines.claude.command"]);
     assert_eq!(
         at(&graph, "engines.claude.command"),
-        Some((text("/home/bin/claude"), "home".into()))
+        Some((text("/home/bin/claude"), shown(HOME)))
     );
     assert_eq!(
         at(&graph, "engines.claude.model"),
-        Some((text("opus"), "project".into()))
+        Some((text("opus"), shown(PROJECT)))
     );
 }
 
@@ -293,7 +324,7 @@ fn test_a_name_adopts_the_casing_of_the_key_it_matches_in_the_files() {
     );
     assert_eq!(
         at(&graph, "agents.MyCoder.engine"),
-        Some((text("claude-code"), "project".into()))
+        Some((text("claude-code"), shown(PROJECT)))
     );
     assert_eq!(at(&graph, "agents.mycoder"), None);
 }
@@ -670,7 +701,11 @@ fn test_a_name_adopts_a_key_that_only_a_lower_file_holds() {
     let mut c = case().project("agents:\n  Other: {}\n");
     c.files.insert(
         0,
-        FileLayer::optional(HOME, Some(yaml("agents:\n  MyCoder:\n    Runtime: host\n"))),
+        FileLayer::optional(
+            HOME,
+            file(HOME),
+            Some(yaml("agents:\n  MyCoder:\n    Runtime: host\n")),
+        ),
     );
     let (graph, errors) = c.var("AGENTS__MYCODER__RUNTIME", "container").run();
     assert_eq!(errors, []);
@@ -686,11 +721,182 @@ fn test_two_keys_of_different_files_that_differ_only_in_case_are_ambiguous_once_
     let mut c = case().project("agents:\n  mycoder: {}\n");
     c.files.insert(
         0,
-        FileLayer::optional(HOME, Some(yaml("agents:\n  MyCoder: {}\n"))),
+        FileLayer::optional(HOME, file(HOME), Some(yaml("agents:\n  MyCoder: {}\n"))),
     );
     let (_, errors) = c.var("AGENTS__MYCODER__RUNTIME", "x").run();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].code(), "ply-ambiguous-key");
+}
+
+// ---------------------------------------------------------------- roles and what is shown
+
+#[test]
+fn test_a_file_layer_is_shown_by_its_full_path_and_the_others_by_their_names() {
+    let mut c = case().project("p: 1\n");
+    c.defaults = Some(yaml("d: 1\n"));
+    let (graph, errors) = c.var("E", "1").set("f=1").run();
+    assert_eq!(errors, []);
+    let name = |p: &str| at(&graph, p).unwrap().1;
+    assert_eq!(
+        ["d", "p", "e", "f"].map(name),
+        [
+            "default".to_string(),
+            shown(PROJECT),
+            "env".to_string(),
+            "--config-set".to_string()
+        ]
+    );
+}
+
+#[test]
+fn test_the_layers_table_maps_each_role_to_what_the_graph_shows_lowest_first() {
+    let mut c = case().project("p: 1\n");
+    c.defaults = Some(yaml("d: 1\n"));
+    c.files.insert(
+        0,
+        FileLayer::optional(HOME, file(HOME), Some(yaml("h: 1\n"))),
+    );
+    let env = EnvSnapshot::of([(format!("{PREFIX}E"), "1")]);
+    let taken = intake(Sources {
+        defaults: c.defaults,
+        files: c.files,
+        env: &env,
+        env_rules: rules(),
+        config_set: &["f=1".to_string()],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    });
+    let table: Vec<(&str, &str)> = taken
+        .layers
+        .iter()
+        .map(|l| (l.role.as_str(), l.shown.as_str()))
+        .collect();
+    assert_eq!(
+        table,
+        [
+            ("default", "default"),
+            (HOME, shown(HOME).as_str()),
+            (PROJECT, shown(PROJECT).as_str()),
+            ("env", "env"),
+            ("--config-set", "--config-set"),
+        ]
+    );
+}
+
+#[test]
+fn test_a_layer_that_is_not_added_is_not_in_the_table() {
+    let mut c = case();
+    c.files.push(FileLayer::optional(HOME, file(HOME), None));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file(PROJECT),
+        Some(yaml("a: 1\n")),
+    ));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file("other"),
+        Some(yaml("b: 1\n")),
+    ));
+    let env = EnvSnapshot::of::<&str, &str>([]);
+    let taken = intake(Sources {
+        defaults: None,
+        files: c.files,
+        env: &env,
+        env_rules: rules(),
+        config_set: &[],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    });
+    let roles: Vec<&str> = taken.layers.iter().map(|l| l.role.as_str()).collect();
+    assert_eq!(roles, [PROJECT]);
+}
+
+#[test]
+fn test_a_decode_error_names_the_file_the_leaf_came_from() {
+    #[derive(serde::Deserialize, Debug)]
+    struct Shape {
+        #[allow(dead_code)]
+        count: u32,
+    }
+    let (graph, errors) = case().project("count: many\n").run();
+    assert_eq!(errors, []);
+    let err = graph
+        .get(&Path::root())
+        .unwrap()
+        .decode::<Shape>()
+        .unwrap_err();
+    match err {
+        crate::PlyError::DecodeFailed { layer, .. } => assert_eq!(layer, shown(PROJECT)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn test_the_filter_is_called_with_the_role_not_the_path() {
+    let mut seen = Vec::new();
+    let mut c = case();
+    c.files
+        .push(FileLayer::optional(HOME, file(HOME), Some(yaml("a: 1\n"))));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file(PROJECT),
+        Some(yaml("b: 1\n")),
+    ));
+    let _ = c.run_with(rules(), &Text, &mut |layer, _| seen.push(layer.to_string()));
+    assert_eq!(seen, [HOME, PROJECT]);
+}
+
+#[test]
+fn test_two_files_of_one_role_are_refused_naming_the_second_files_path() {
+    let mut c = case().project("a: first\n");
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file("other"),
+        Some(yaml("a: second\n")),
+    ));
+    let (graph, errors) = c.run();
+    assert_eq!(
+        errors,
+        [IntakeError::DuplicateLayer {
+            layer: PROJECT.into(),
+            path: shown("other")
+        }]
+    );
+    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
+}
+
+#[test]
+fn test_a_missing_required_file_is_named_by_its_path_in_the_message() {
+    let mut c = case();
+    c.files
+        .push(FileLayer::required("explicit", file("explicit"), None));
+    let (_, errors) = c.run();
+    assert_eq!(
+        errors[0].to_string(),
+        format!(
+            "ply-required-layer-missing layer=explicit path={}",
+            shown("explicit")
+        )
+    );
+}
+
+#[test]
+fn test_a_file_with_a_relative_path_is_refused_and_not_added() {
+    let mut c = case();
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        ".demo/config.yaml",
+        Some(yaml("a: 1\n")),
+    ));
+    let (graph, errors) = c.run();
+    assert_eq!(
+        errors,
+        [IntakeError::LayerPathNotAbsolute {
+            layer: PROJECT.into(),
+            path: ".demo/config.yaml".into()
+        }]
+    );
+    assert_eq!(at(&graph, "a"), None);
 }
 
 // ---------------------------------------------------------------- layer-name collisions
@@ -700,13 +906,15 @@ fn test_two_files_of_one_name_are_refused_and_the_later_is_not_added() {
     let mut c = case().project("a: first\nb: first\n");
     c.files.push(FileLayer::optional(
         PROJECT,
+        file(PROJECT),
         Some(yaml("a: second\nc: second\n")),
     ));
     let (graph, errors) = c.run();
     assert_eq!(
         errors,
         [IntakeError::DuplicateLayer {
-            layer: "project".into()
+            layer: "project".into(),
+            path: shown(PROJECT)
         }]
     );
     assert_eq!(value_at(&graph, "a"), Some(text("first")));
@@ -717,13 +925,17 @@ fn test_two_files_of_one_name_are_refused_and_the_later_is_not_added() {
 fn test_a_file_named_as_an_intake_layer_is_refused() {
     for reserved in [DEFAULT, ENV, CONFIG_SET] {
         let mut c = case();
-        c.files
-            .push(FileLayer::optional(reserved, Some(yaml("a: 1\n"))));
+        c.files.push(FileLayer::optional(
+            reserved,
+            file(reserved),
+            Some(yaml("a: 1\n")),
+        ));
         let (graph, errors) = c.var("B", "env").run();
         assert_eq!(
             errors,
             [IntakeError::DuplicateLayer {
-                layer: reserved.into()
+                layer: reserved.into(),
+                path: shown(reserved)
             }],
             "{reserved}"
         );
@@ -735,12 +947,16 @@ fn test_a_file_named_as_an_intake_layer_is_refused() {
 #[test]
 fn test_an_absent_file_does_not_take_its_name() {
     let mut c = case();
-    c.files.push(FileLayer::optional(PROJECT, None));
     c.files
-        .push(FileLayer::optional(PROJECT, Some(yaml("a: 1\n"))));
+        .push(FileLayer::optional(PROJECT, file(PROJECT), None));
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        file(PROJECT),
+        Some(yaml("a: 1\n")),
+    ));
     let (graph, errors) = c.run();
     assert_eq!(errors, []);
-    assert_eq!(at(&graph, "a").unwrap().1, "project");
+    assert_eq!(at(&graph, "a").unwrap().1, shown(PROJECT));
 }
 
 // The doc example of `intake`, which the gate's runner does not run as a
@@ -753,8 +969,8 @@ fn test_the_doc_example_of_intake_reads_as_it_says() {
     let taken = intake(Sources {
         defaults: None,
         files: vec![
-            FileLayer::optional(HOME, Some(home)),
-            FileLayer::optional("project", None),
+            FileLayer::optional(HOME, file(HOME), Some(home)),
+            FileLayer::optional("project", file("project"), None),
         ],
         env: &env,
         env_rules: EnvRules {
@@ -790,10 +1006,11 @@ fn test_with_nothing_to_read_the_graph_is_one_empty_mapping() {
 #[test]
 fn test_an_intake_error_displays_its_code_and_args() {
     let e = IntakeError::RequiredLayerMissing {
-        layer: "explicit.yaml".into(),
+        layer: "explicit".into(),
+        path: "/work/explicit.yaml".into(),
     };
     assert_eq!(
         e.to_string(),
-        "ply-required-layer-missing layer=explicit.yaml"
+        "ply-required-layer-missing layer=explicit path=/work/explicit.yaml"
     );
 }

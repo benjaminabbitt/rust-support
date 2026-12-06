@@ -53,10 +53,10 @@ Args: `path`, `reason`.
 ## ply-duplicate-layer
 
 ```fluent
-the layer { $layer } is named as another layer is: an origin would name two sources, so it is not added
+the file { $path } is the layer { $layer }, which another layer is already: an origin would name two sources, so it is not added
 ```
 
-Args: `layer`.
+Args: `layer`, `path`.
 
 ## ply-duplicate-overlay
 
@@ -89,6 +89,14 @@ the path { $path } has a # with no name after it at byte { $at }: a virtual segm
 ```
 
 Args: `at`, `path`.
+
+## ply-layer-path-not-absolute
+
+```fluent
+the file { $path } of the layer { $layer } is not an absolute path: a layer is shown by the exact file, and a relative path names another by where it is read from
+```
+
+Args: `layer`, `path`.
 
 ## ply-not-a-key-path
 
@@ -125,10 +133,10 @@ Args: `named`, `overlay`.
 ## ply-required-layer-missing
 
 ```fluent
-the layer { $layer } must be there and is not
+the file { $path } (layer { $layer }) must be there and is not
 ```
 
-Args: `layer`.
+Args: `layer`, `path`.
 
 ## ply-sourced-needs-leaf
 

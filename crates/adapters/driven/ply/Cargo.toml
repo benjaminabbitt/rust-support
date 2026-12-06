@@ -19,7 +19,7 @@ tidemark-files.workspace = true
 # The tests read their layers as YAML text, as a consumer does.
 tidemark-yaml.workspace = true
 # The tests build a Windows-flavored snapshot.
-os.workspace = true
+os = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 
 [build-dependencies]

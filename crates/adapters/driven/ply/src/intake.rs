@@ -42,6 +42,8 @@
 //!   `_` of a name is a separator, trust rules (they are a [`LayerFilter`]
 //!   the caller supplies), and any file I/O.
 
+use std::path::{Path as FsPath, PathBuf};
+
 use coded_diagnostic::{code, Arg, Diagnostic};
 use process_env::EnvSnapshot;
 use tidemark_files::Value;
@@ -345,11 +347,23 @@ pub fn overrides_layer(entries: &[String], coerce: &dyn Coerce) -> Read {
 }
 
 /// A file layer the caller read: `tree` is `None` when there was no file.
+///
+/// A file layer has two names. Its ROLE ([`HOME`], [`PROJECT`], or the
+/// caller's own) is its identity: what a [`LayerFilter`] is called with, what
+/// [`IntakeError::DuplicateLayer`] compares and what [`Intaken::layers`]
+/// looks it up by. Its PATH is what a person is shown, in the graph's
+/// origins ([`Graph::layer_name`](crate::Graph::layer_name), so in decode
+/// errors) and in the errors that name the layer, so a config problem names
+/// the exact file. A layer that is no file (`default`, `env`,
+/// `--config-set`) is shown by its plain name.
 #[derive(Clone, Debug)]
 pub struct FileLayer {
-    /// The layer's name: [`HOME`], [`PROJECT`], or the caller's own (the
-    /// file's path, for one named explicitly).
-    pub name: String,
+    /// The layer's role.
+    pub role: String,
+    /// The file's full absolute path, where it is or would be: intake reads
+    /// nothing, so it only names the file. A relative one is
+    /// [`IntakeError::LayerPathNotAbsolute`].
+    pub path: PathBuf,
     pub tree: Option<Value>,
     /// A missing required file is [`IntakeError::RequiredLayerMissing`]; a
     /// missing optional one is no layer (config-rs's `File::required`).
@@ -358,25 +372,35 @@ pub struct FileLayer {
 
 impl FileLayer {
     /// A file that may be absent: the home's and the project's.
-    pub fn optional(name: impl Into<String>, tree: Option<Value>) -> FileLayer {
+    pub fn optional(
+        role: impl Into<String>,
+        path: impl Into<PathBuf>,
+        tree: Option<Value>,
+    ) -> FileLayer {
         FileLayer {
-            name: name.into(),
+            role: role.into(),
+            path: path.into(),
             tree,
             required: false,
         }
     }
 
     /// A file that must be there: one named explicitly.
-    pub fn required(name: impl Into<String>, tree: Option<Value>) -> FileLayer {
+    pub fn required(
+        role: impl Into<String>,
+        path: impl Into<PathBuf>,
+        tree: Option<Value>,
+    ) -> FileLayer {
         FileLayer {
-            name: name.into(),
+            role: role.into(),
+            path: path.into(),
             tree,
             required: true,
         }
     }
 }
 
-/// Runs on each file layer's tree, by the layer's name, before it is merged:
+/// Runs on each file layer's tree, by the layer's role, before it is merged:
 /// where a trust rule takes keys out (a project may not set them). What it
 /// removed is the caller's to say, through what it captured.
 pub type LayerFilter<'a> = dyn FnMut(&str, &mut Value) + 'a;
@@ -403,6 +427,20 @@ pub struct Intaken {
     pub builder: GraphBuilder,
     /// Every refusal, in layer order. Intake never stops at the first.
     pub errors: Vec<IntakeError>,
+    /// The layers added, lowest first, each by role and as shown: the way
+    /// from the name a graph prints for an origin back to the role a caller
+    /// looks a layer up by.
+    pub layers: Vec<IntakeLayer>,
+}
+
+/// One layer added: its role, and what the graph calls it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct IntakeLayer {
+    /// [`DEFAULT`], [`ENV`], [`CONFIG_SET`], or a file's role.
+    pub role: String,
+    /// What [`Graph::layer_name`](crate::Graph::layer_name) says of it: the
+    /// plain role, or for a file the rendered path.
+    pub shown: String,
 }
 
 /// The graph's layers in precedence order: defaults, the files (each through
@@ -449,20 +487,27 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
         layers.push((DEFAULT.to_string(), defaults));
     }
     for file in files {
+        let path = render_file(&file.path);
         let Some(mut tree) = file.tree else {
             if file.required {
-                errors.push(IntakeError::RequiredLayerMissing { layer: file.name });
+                errors.push(IntakeError::RequiredLayerMissing {
+                    layer: file.role,
+                    path,
+                });
             }
             continue;
         };
-        let taken = [DEFAULT, ENV, CONFIG_SET].contains(&file.name.as_str())
-            || layers.iter().any(|(name, _)| *name == file.name);
+        let taken = [DEFAULT, ENV, CONFIG_SET].contains(&file.role.as_str())
+            || layers.iter().any(|(name, _)| *name == file.role);
         if taken {
-            errors.push(IntakeError::DuplicateLayer { layer: file.name });
+            errors.push(IntakeError::DuplicateLayer {
+                layer: file.role,
+                path,
+            });
             continue;
         }
-        filter(&file.name, &mut tree);
-        layers.push((file.name, tree));
+        filter(&file.role, &mut tree);
+        layers.push((file.role, tree));
     }
     let below = merged(&layers);
     let from_env = env_layer(env, &env_rules, &below, coerce);
@@ -479,7 +524,18 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
         .fold(Graph::builder(), |builder, (name, tree)| {
             builder.layer(name, tree)
         });
-    Intaken { builder, errors }
+    Intaken {
+        builder,
+        errors,
+        layers: Vec::new(),
+    }
+}
+
+/// How a file layer is shown to a person: THE one place, so the format
+/// changes here and nowhere else. Every origin and every error that names a
+/// file layer goes through it.
+fn render_file(path: &FsPath) -> String {
+    path.display().to_string()
 }
 
 /// The layers merged as the graph merges them, as one tree: what a name is
@@ -521,11 +577,15 @@ pub enum IntakeError {
     /// A variable under the prefix whose value is not UTF-8.
     NotUtf8 { name: String },
     /// A file that must be there and is not.
-    RequiredLayerMissing { layer: String },
+    RequiredLayerMissing { layer: String, path: String },
     /// A file layer named as another layer is, or as one of intake's own
     /// ([`DEFAULT`], [`ENV`], [`CONFIG_SET`]): an origin would name two
     /// sources. The later layer is not added.
-    DuplicateLayer { layer: String },
+    DuplicateLayer { layer: String, path: String },
+    /// A file layer whose path is not absolute: a layer is shown by the
+    /// exact file, and a relative path names a different one by where the
+    /// reader stood. The layer is not added.
+    LayerPathNotAbsolute { layer: String, path: String },
 }
 
 impl std::fmt::Display for IntakeError {
@@ -548,6 +608,7 @@ impl Diagnostic for IntakeError {
             Self::NotUtf8 { .. } => code!("not-utf8"),
             Self::RequiredLayerMissing { .. } => code!("required-layer-missing"),
             Self::DuplicateLayer { .. } => code!("duplicate-layer"),
+            Self::LayerPathNotAbsolute { .. } => code!("layer-path-not-absolute"),
         }
     }
 
@@ -571,9 +632,12 @@ impl Diagnostic for IntakeError {
                 ("name", name.as_str().into()),
                 ("keys", keys.as_str().into()),
             ],
-            Self::RequiredLayerMissing { layer } | Self::DuplicateLayer { layer } => {
-                vec![("layer", layer.as_str().into())]
-            }
+            Self::RequiredLayerMissing { layer, path }
+            | Self::DuplicateLayer { layer, path }
+            | Self::LayerPathNotAbsolute { layer, path } => vec![
+                ("layer", layer.as_str().into()),
+                ("path", path.as_str().into()),
+            ],
         }
     }
 }
@@ -609,10 +673,16 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             name: "DEMO__ROOTS".into(),
         }),
         Box::new(IntakeError::RequiredLayerMissing {
-            layer: "explicit.yaml".into(),
+            layer: "explicit".into(),
+            path: "/work/explicit.yaml".into(),
         }),
         Box::new(IntakeError::DuplicateLayer {
             layer: "project".into(),
+            path: "/work/project.yaml".into(),
+        }),
+        Box::new(IntakeError::LayerPathNotAbsolute {
+            layer: "project".into(),
+            path: ".demo/config.yaml".into(),
         }),
     ]
 }
