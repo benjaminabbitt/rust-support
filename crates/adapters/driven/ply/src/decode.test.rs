@@ -303,3 +303,160 @@ fn a_list_item_error_names_its_index() {
         .unwrap_err();
     assert!(matches!(&err, PlyError::DecodeFailed { path, .. } if path == "a.list[1]"));
 }
+
+/// What a visitor is told of the length ahead, before and after one item.
+#[derive(Debug, PartialEq)]
+struct Hints(Vec<Option<usize>>);
+
+struct Listing;
+impl<'de> serde::de::Visitor<'de> for Listing {
+    type Value = Hints;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a list")
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Hints, A::Error> {
+        let mut hints = vec![seq.size_hint()];
+        seq.next_element::<serde::de::IgnoredAny>()?;
+        hints.push(seq.size_hint());
+        Ok(Hints(hints))
+    }
+}
+
+struct Mapping;
+impl<'de> serde::de::Visitor<'de> for Mapping {
+    type Value = Hints;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a map")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Hints, A::Error> {
+        let mut hints = vec![map.size_hint()];
+        map.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?;
+        hints.push(map.size_hint());
+        Ok(Hints(hints))
+    }
+}
+
+struct AsList(Hints);
+impl<'de> Deserialize<'de> for AsList {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<AsList, D::Error> {
+        d.deserialize_seq(Listing).map(AsList)
+    }
+}
+
+struct AsMap(Hints);
+impl<'de> Deserialize<'de> for AsMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<AsMap, D::Error> {
+        d.deserialize_map(Mapping).map(AsMap)
+    }
+}
+
+#[test]
+fn a_visitor_is_told_how_many_items_and_entries_are_left() {
+    let graph = one("l: [a, b, c]\nm: { x: 1, y: 2, z: 3, w: 4 }\n");
+    let list = graph.get(&path!("l")).unwrap().decode::<AsList>().unwrap();
+    assert_eq!(list.0, Hints(vec![Some(3), Some(2)]));
+    let map = graph.get(&path!("m")).unwrap().decode::<AsMap>().unwrap();
+    assert_eq!(map.0, Hints(vec![Some(4), Some(3)]));
+}
+
+#[test]
+fn sourced_equality_is_by_value_whatever_the_layer() {
+    let graph = scenario();
+    let name = "batch";
+    let env = graph
+        .get(&path!("agents.{name}.#env"))
+        .unwrap()
+        .decode::<Env>()
+        .unwrap();
+    assert_ne!(env.dir.origin(), env.key.origin());
+    assert_ne!(env.dir, env.key);
+    let again = graph
+        .get(&path!("agents.{name}.#env"))
+        .unwrap()
+        .decode::<Env>()
+        .unwrap();
+    assert_eq!(env.dir, again.dir);
+    let other_layer = Graph::builder()
+        .layer("a", tree("k: v\n"))
+        .layer("b", tree("j: v\n"))
+        .build()
+        .unwrap();
+    let k = other_layer
+        .get(&path!("k"))
+        .unwrap()
+        .decode::<Sourced<String>>()
+        .unwrap();
+    let j = other_layer
+        .get(&path!("j"))
+        .unwrap()
+        .decode::<Sourced<String>>()
+        .unwrap();
+    assert_ne!(k.origin(), j.origin());
+    assert_eq!(k, j);
+}
+
+#[test]
+fn a_sourced_read_by_a_plain_deserializer_says_what_it_expected() {
+    use serde::de::value::{Error, StrDeserializer};
+    let err = Sourced::<String>::deserialize(StrDeserializer::<Error>::new("x")).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "invalid type: string \"x\", expected a value read from a ply graph"
+    );
+}
+
+#[test]
+fn a_sourced_pseudo_struct_must_name_its_fields_in_order() {
+    use serde::de::value::{Error, MapDeserializer};
+    let right = MapDeserializer::<_, Error>::new(
+        [
+            ("___ply_sourced_layer", 3u64),
+            ("___ply_sourced_value", 9u64),
+        ]
+        .into_iter(),
+    );
+    let ok = Sourced::<u64>::deserialize(right).unwrap();
+    assert_eq!((*ok, ok.origin()), (9, Origin { layer: 3 }));
+    let wrong = MapDeserializer::<_, Error>::new(
+        [("layer", 3u64), ("___ply_sourced_value", 9u64)].into_iter(),
+    );
+    assert!(Sourced::<u64>::deserialize(wrong).is_err());
+    let swapped = MapDeserializer::<_, Error>::new(
+        [("___ply_sourced_layer", 3u64), ("value", 9u64)].into_iter(),
+    );
+    assert!(Sourced::<u64>::deserialize(swapped).is_err());
+}
+
+#[test]
+fn an_enum_is_a_string_or_a_mapping_of_exactly_one_variant() {
+    let graph = one("two: { Circle: 1, Rect: { w: 1, h: 2 } }\nunit_with_content: { fast: 3 }\nunit: { fast: ~ }\n");
+    let two = graph
+        .get(&path!("two"))
+        .unwrap()
+        .decode::<Shape>()
+        .unwrap_err();
+    assert!(matches!(&two, PlyError::DecodeFailedAtMapping { path, .. } if path == "two"));
+    let content = graph
+        .get(&path!("unit_with_content"))
+        .unwrap()
+        .decode::<Mode>()
+        .unwrap_err();
+    assert_eq!(content.code(), code!("decode-failed"));
+    assert!(
+        matches!(&content, PlyError::DecodeFailed { path, .. } if path == "unit_with_content.fast")
+    );
+    let unit = graph.get(&path!("unit")).unwrap().decode::<Mode>().unwrap();
+    assert_eq!(unit, Mode::Fast);
+}
+
+#[test]
+fn the_deserializers_own_errors_read_as_the_reason_that_is_reported() {
+    use crate::decode::NodeDe;
+    let graph = one("words: [a]\nmap: { k: v }\n");
+    let words = graph.get(&path!("words")).unwrap();
+    let err = Vec::<i64>::deserialize(NodeDe::new(words.view, words.path.clone())).unwrap_err();
+    assert_eq!(err.to_string(), "expected i64, found a string");
+    let map = graph.get(&path!("map")).unwrap();
+    let err = Sourced::<String>::deserialize(NodeDe::new(map.view, map.path.clone())).unwrap_err();
+    assert_eq!(err.to_string(), "map is a mapping, which has no one layer");
+}

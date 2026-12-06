@@ -129,3 +129,10 @@ fn what_is_not_a_whole_segment_or_a_name_is_refused_with_its_message_and_byte() 
 fn a_literal_is_required() {
     assert!(path(quote!(not_a_literal)).is_err());
 }
+
+#[test]
+fn a_located_message_is_the_message_then_the_byte() {
+    assert_eq!(located("m", 7), "m at=7");
+    let err = path(quote!("a.#")).unwrap_err();
+    assert_eq!(err.to_string(), format!("{EMPTY_VIRTUAL} at=2"));
+}

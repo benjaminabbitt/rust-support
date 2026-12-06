@@ -369,3 +369,60 @@ fn a_resolve_overlay_is_what_the_closure_computes_at_the_layer_of_its_node() {
     assert_eq!(double.decode::<i64>().unwrap(), 2);
     assert_eq!(layer_of(&graph, &double), "high");
 }
+
+#[test]
+fn an_index_reads_a_list_in_a_list_and_nothing_else() {
+    let graph = Graph::builder()
+        .layer(
+            "only",
+            tree("a: { grid: [[1, 2], [3]], word: x, map: { k: v } }\n"),
+        )
+        .build()
+        .unwrap();
+    let cell = graph.get(&path!("a.grid[0][1]")).unwrap();
+    assert_eq!(cell.decode::<i64>().unwrap(), 2);
+    assert_eq!(
+        graph
+            .get(&path!("a.grid[1][0]"))
+            .unwrap()
+            .decode::<i64>()
+            .unwrap(),
+        3
+    );
+    assert!(graph.get(&path!("a.grid[1][1]")).is_none());
+    assert!(graph.get(&path!("a.word[0]")).is_none());
+    assert!(graph.get(&path!("a.map[0]")).is_none());
+}
+
+#[test]
+fn a_mapping_inside_a_list_is_read_by_key_and_walked_by_its_leaves() {
+    let graph = Graph::builder()
+        .layer("only", tree("a: { items: [{ x: 1, y: 2 }, {}] }\n"))
+        .build()
+        .unwrap();
+    let y = graph.get(&path!("a.items[0].y")).unwrap();
+    assert_eq!(y.decode::<i64>().unwrap(), 2);
+    assert!(graph.get(&path!("a.items[0].zz")).is_none());
+    assert!(graph.get(&path!("a.items[0].x.deeper")).is_none());
+    let item = graph.get(&path!("a.items[0]")).unwrap().leaves();
+    let listed: Vec<_> = item.iter().map(|l| l.path.to_string()).collect();
+    assert_eq!(listed, ["x", "y"]);
+    let empty = graph.get(&path!("a.items[1]")).unwrap().leaves();
+    assert_eq!(empty.len(), 1);
+    assert_eq!(empty[0].value, &Value::Map(Vec::new()));
+    assert_eq!(empty[0].path, Path::root());
+}
+
+#[test]
+fn an_empty_mapping_is_one_leaf_and_a_full_one_is_its_keys() {
+    let graph = Graph::builder()
+        .layer("only", tree("a: { empty: {}, full: { k: v } }\n"))
+        .build()
+        .unwrap();
+    let empty = graph.get(&path!("a.empty")).unwrap().leaves();
+    assert_eq!(empty.len(), 1);
+    assert_eq!(empty[0].value, &Value::Map(Vec::new()));
+    let all = graph.get(&path!("a")).unwrap().leaves();
+    let listed: Vec<_> = all.iter().map(|l| l.path.to_string()).collect();
+    assert_eq!(listed, ["empty", "full.k"]);
+}

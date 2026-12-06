@@ -110,3 +110,13 @@ fn text_doc_paths_grammar_refuses_is_refused_with_its_code_and_offset() {
         PlyError::BadPath { at: 1, .. }
     ));
 }
+
+#[test]
+fn a_star_or_hash_key_with_a_quote_or_backslash_is_escaped_and_reads_back() {
+    for k in ["#a\"b", "#a\\b", "#\"\\", "*"] {
+        let path = Path::root().key("p").key(k);
+        let text = path.to_string();
+        assert_eq!(Path::parse(&text).unwrap(), path, "{text}");
+    }
+    assert_eq!(Path::root().key("#a\"b\\c").to_string(), "\"#a\\\"b\\\\c\"");
+}
