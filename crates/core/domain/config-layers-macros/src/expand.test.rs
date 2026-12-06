@@ -2,7 +2,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 use super::{
-    path, BAD_HOLE, BAD_OVERLAY_NAME, HOLE_NOT_WHOLE_SEGMENT, RESERVED_CHARACTER,
+    located, path, BAD_HOLE, BAD_OVERLAY_NAME, EMPTY_VIRTUAL, HOLE_NOT_WHOLE_SEGMENT,
     TOO_FEW_ARGUMENTS, UNMATCHED_BRACE, UNUSED_ARGUMENT,
 };
 
@@ -32,10 +32,21 @@ fn the_root_expands_to_the_root() {
 }
 
 #[test]
-fn a_quoted_key_is_one_key() {
+fn a_quoted_key_is_one_key_even_a_star_or_a_hash_one() {
     same(
-        quote!(::config_layers::Path::root().key("a.b").key("#env")),
-        quote!("\"a.b\".\"#env\""),
+        quote!(::config_layers::Path::root()
+            .key("a.b")
+            .key("#env")
+            .key("*")),
+        quote!("\"a.b\".\"#env\".\"*\""),
+    );
+}
+
+#[test]
+fn a_bare_star_is_the_wildcard() {
+    same(
+        quote!(::config_layers::Path::root().key("agents").wildcard()),
+        quote!("agents.*"),
     );
 }
 
@@ -89,30 +100,40 @@ fn a_doubled_brace_is_a_literal_one() {
 }
 
 #[test]
-fn a_malformed_path_is_the_doc_path_error() {
+fn a_malformed_path_is_the_doc_path_error_at_the_byte_of_the_original() {
     let err = path(quote!("a..b")).unwrap_err();
     assert_eq!(err.to_string(), "doc-path-empty-key path=a..b at=2");
 }
 
 #[test]
-fn what_is_not_a_whole_segment_or_a_name_is_refused_with_its_message() {
+fn a_hole_before_the_fault_does_not_shift_its_byte() {
+    // `agents.{name}.` is 14 bytes: the fault is at byte 14 of the literal.
+    let err = path(quote!("agents.{name}..env")).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "doc-path-empty-key path=agents.{name}..env at=14"
+    );
+}
+
+#[test]
+fn what_is_not_a_whole_segment_or_a_name_is_refused_with_its_message_and_byte() {
     let cases = [
-        (quote!("agents.x{name}"), HOLE_NOT_WHOLE_SEGMENT),
-        (quote!("\"a{name}\""), HOLE_NOT_WHOLE_SEGMENT),
-        (quote!("#{name}"), HOLE_NOT_WHOLE_SEGMENT),
-        (quote!("a.{0}"), BAD_HOLE),
-        (quote!("a.{name:?}"), BAD_HOLE),
-        (quote!("a.{ not an ident }"), BAD_HOLE),
-        (quote!("a.{}"), TOO_FEW_ARGUMENTS),
-        (quote!("a.b", extra), UNUSED_ARGUMENT),
-        (quote!("a.#en-v"), BAD_OVERLAY_NAME),
-        (quote!("a.{name"), UNMATCHED_BRACE),
-        (quote!("a}"), UNMATCHED_BRACE),
-        (quote!("a.\u{e000}"), RESERVED_CHARACTER),
+        (quote!("agents.x{name}"), HOLE_NOT_WHOLE_SEGMENT, 7),
+        (quote!("\"a{name}\""), HOLE_NOT_WHOLE_SEGMENT, 0),
+        (quote!("ok.#{name}"), HOLE_NOT_WHOLE_SEGMENT, 3),
+        (quote!("a.{0}"), BAD_HOLE, 2),
+        (quote!("a.{name:?}"), BAD_HOLE, 2),
+        (quote!("a.{ not an ident }"), BAD_HOLE, 2),
+        (quote!("a.{}"), TOO_FEW_ARGUMENTS, 2),
+        (quote!("a.b", extra), UNUSED_ARGUMENT, 0),
+        (quote!("a.#en-v"), BAD_OVERLAY_NAME, 2),
+        (quote!("a.#"), EMPTY_VIRTUAL, 2),
+        (quote!("a.{name"), UNMATCHED_BRACE, 2),
+        (quote!("a}"), UNMATCHED_BRACE, 0),
     ];
-    for (input, message) in cases {
+    for (input, message, at) in cases {
         let err = path(input.clone()).unwrap_err();
-        assert_eq!(err.to_string(), message, "{input}");
+        assert_eq!(err.to_string(), located(message, at), "{input}");
     }
 }
 

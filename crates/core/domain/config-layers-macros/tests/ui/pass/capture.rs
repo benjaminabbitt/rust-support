@@ -11,5 +11,5 @@ fn main() {
     let dotted = "a.b";
     let whole = path!("agents.{dotted}.#env");
     assert_eq!(whole.to_string(), "agents.\"a.b\".#env");
-    assert_eq!(whole.as_doc_path().segments().len(), 3);
+    assert_eq!(whole.segments().len(), 3);
 }

@@ -1,0 +1,5 @@
+error[E0599]: no method named `origin` found for struct `NodeRef<'g>` in the current scope
+ --> tests/ui/fail/node_origin.rs:7:18
+  |
+7 |     let _ = node.origin();
+  |                  ^^^^^^ method not found in `NodeRef<'_>`

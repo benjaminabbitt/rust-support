@@ -9,7 +9,7 @@
 //!     .layer("user", user)
 //!     .layer("project", project)
 //!     // base = engines.<my `engine` value>; I overlay it, per key
-//!     .overlay(ENGINE).at(path!("agents.*")).base_from_key("engine", "engines")
+//!     .overlay(ENGINE).at(path!("agents.*")).base_from_key(path!("engine"), path!("engines"))
 //!     // merge in order, later wins per key
 //!     .overlay(ENV).at(path!("agents.*")).stack([path!("#engine.env"), path!("#engine.auth.#used.env")])
 //!     .build()?;
@@ -83,13 +83,16 @@ impl OverlayBuilder {
 
 impl OverlayAt {
     /// The overlay is the node's own mapping laid over a base: the
-    /// sibling block of `siblings` named by the node's `key` value. For
-    /// `base_from_key("engine", "engines")` at `agents.*`, the overlay of
-    /// `agents.batch`, whose `engine` is `claude`, is `agents.batch` laid
-    /// over `engines.claude`, per key at every depth, the node's keys
-    /// winning. A node with no `key`, or naming no sibling, has the node's
-    /// own mapping as its overlay.
-    pub fn base_from_key(self, key: &str, siblings: &str) -> GraphBuilder {
+    /// sibling block the node's `key` value names. `key` is read from the
+    /// node (a `path!("engine")` is the node's own `engine` key), and
+    /// `siblings` is the path from the ROOT of the mapping that holds the
+    /// blocks. For `base_from_key(path!("engine"), path!("engines"))` at
+    /// `agents.*`, the overlay of `agents.batch`, whose `engine` is
+    /// `claude`, is `agents.batch` laid over `engines.claude`, per key at
+    /// every depth, the node's keys winning. A node with no such `key`, or
+    /// whose value is not text, or naming no sibling, has the node's own
+    /// mapping as its overlay.
+    pub fn base_from_key(self, key: Path, siblings: Path) -> GraphBuilder {
         let _ = (key, siblings);
         todo!()
     }

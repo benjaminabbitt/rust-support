@@ -45,7 +45,7 @@ fn scenario() -> Graph {
         .layer("project", tree(PROJECT))
         .overlay(ENGINE)
         .at(path!("agents.*"))
-        .base_from_key("engine", "engines")
+        .base_from_key(path!("engine"), path!("engines"))
         .overlay(ENV)
         .at(path!("agents.*"))
         .stack([path!("#engine.env"), path!("#engine.auth.#used.env")])
@@ -68,6 +68,13 @@ struct Auth {
 struct Engine {
     env: BTreeMap<String, String>,
     auth: Auth,
+}
+
+/// The layer the one leaf of `node` came from.
+fn layer_of(graph: &Graph, node: &crate::NodeRef<'_>) -> String {
+    let leaves = node.leaves();
+    assert_eq!(leaves.len(), 1, "not a leaf: {}", node.path());
+    graph.layer_name(leaves[0].origin).to_string()
 }
 
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -132,7 +139,7 @@ fn the_selected_block_of_an_agents_engine_carries_the_projects_key_with_its_orig
         }
     );
     let key = used.get(&path!("env.ANTHROPIC_API_KEY")).unwrap();
-    assert_eq!(graph.layer_name(key.origin()), "project");
+    assert_eq!(layer_of(&graph, &key), "project");
 }
 
 #[test]
@@ -147,10 +154,7 @@ fn the_env_overlay_is_the_engines_env_then_the_selected_blocks_each_with_its_lay
             ("ANTHROPIC_API_KEY", "${file:/run/secrets/team-key}"),
         ])
     );
-    let origin = |key: &str| {
-        let leaf = env.get(&Path::root().key(key)).unwrap();
-        graph.layer_name(leaf.origin()).to_string()
-    };
+    let origin = |key: &str| layer_of(&graph, &env.get(&Path::root().key(key)).unwrap());
     assert_eq!(origin("CLAUDE_CONFIG_DIR"), "user");
     assert_eq!(origin("ANTHROPIC_API_KEY"), "project");
 }
@@ -170,7 +174,7 @@ fn a_graph_get_and_a_node_get_chain_to_the_same_node() {
         .get(&path!("#used.env"))
         .unwrap();
     assert_eq!(chained.path(), whole.path());
-    assert_eq!(chained.origin(), whole.origin());
+    assert_eq!(chained.leaves(), whole.leaves());
     assert_eq!(
         chained.decode::<BTreeMap<String, String>>().unwrap(),
         whole.decode::<BTreeMap<String, String>>().unwrap()
@@ -207,9 +211,9 @@ fn a_higher_layers_list_replaces_the_lower_one_whole() {
         .unwrap();
     let list = graph.get(&path!("a.list")).unwrap();
     assert_eq!(list.decode::<Vec<i64>>().unwrap(), [9]);
-    assert_eq!(graph.layer_name(list.origin()), "high");
+    assert_eq!(layer_of(&graph, &list), "high");
     let keep = graph.get(&path!("a.keep")).unwrap();
-    assert_eq!(graph.layer_name(keep.origin()), "low");
+    assert_eq!(layer_of(&graph, &keep), "low");
 }
 
 #[test]
@@ -277,4 +281,29 @@ fn a_list_is_one_leaf_and_a_leaf_of_a_leaf_is_itself() {
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].path, Path::root());
     assert_eq!(one[0].origin, Origin { layer: 0 });
+}
+
+#[test]
+fn a_composite_has_no_layer_only_its_leaves_do() {
+    let graph = scenario();
+    let name = "batch";
+    let engine = graph.get(&path!("agents.{name}.#engine")).unwrap();
+    let layers: std::collections::BTreeSet<&str> = engine
+        .leaves()
+        .iter()
+        .map(|l| graph.layer_name(l.origin))
+        .collect();
+    assert_eq!(layers, ["project", "user"].into());
+}
+
+#[test]
+fn a_wildcard_is_for_placing_and_a_read_through_one_finds_nothing() {
+    let graph = scenario();
+    assert!(graph.get(&path!("agents.*")).is_none());
+    let quoted = Graph::builder()
+        .layer("only", tree("\"*\": { k: v }\n\"#x\": 1\n"))
+        .build()
+        .unwrap();
+    assert!(quoted.get(&Path::parse("\"*\".k").unwrap()).is_some());
+    assert!(quoted.get(&Path::parse("\"#x\"").unwrap()).is_some());
 }

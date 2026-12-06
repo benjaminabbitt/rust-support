@@ -1,17 +1,17 @@
 //! The expansion of `path!`, on `proc_macro2` tokens so it can be tested
 //! without the compiler's own token types.
 //!
-//! The literal's `{}` and `{name}` holes are each swapped for one private-use
-//! character, so doc-path's own parser reads the rest of the path; a hole
-//! must come out of that parse as a whole key, which is then the captured
-//! value, never parsed.
+//! The literal is read by doc-path's lexer, as written, holes and all: a
+//! `{}` or `{name}` has none of the characters that end a bare key, so it
+//! is one bare key, and every byte a refusal names is a byte of the
+//! literal's text. Only a whole bare key can be a hole.
 
-use doc_path::{DocPath, Segment};
+use doc_path::{Lexeme, Token};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
-use syn::{Expr, Ident, LitStr, Token};
+use syn::{Expr, Ident, LitStr, Token as Tok};
 
 /// A `{` with no `}` after it, or a `}` alone (`{{` and `}}` are braces).
 pub const UNMATCHED_BRACE: &str =
@@ -19,9 +19,9 @@ pub const UNMATCHED_BRACE: &str =
 /// A hole that is neither `{}` nor `{identifier}`.
 pub const BAD_HOLE: &str =
     "config-layers-macros-bad-hole: a hole is {} or {name}, a variable in scope, with no format spec";
-/// A hole inside a bare or quoted key, or in a virtual name.
+/// A hole inside a quoted key, a larger bare key, or a virtual name.
 pub const HOLE_NOT_WHOLE_SEGMENT: &str =
-    "config-layers-macros-hole-not-whole-segment: a hole is a whole key (agents.{name}), never a piece of one";
+    "config-layers-macros-hole-not-whole-segment: a hole is a whole bare key (agents.{name}), never a piece of one";
 /// `{}` with no expression left to take.
 pub const TOO_FEW_ARGUMENTS: &str =
     "config-layers-macros-too-few-arguments: the path has more {} holes than expressions after it";
@@ -31,9 +31,14 @@ pub const UNUSED_ARGUMENT: &str =
 /// A `#name` whose upper-cased name is no identifier to find a const by.
 pub const BAD_OVERLAY_NAME: &str =
     "config-layers-macros-bad-overlay-name: #name is the const NAME in scope, so the name must be an identifier";
-/// A literal that already holds a character the holes are marked with.
-pub const RESERVED_CHARACTER: &str =
-    "config-layers-macros-reserved-character: the private-use characters U+E000 to U+F8FF are reserved";
+/// A `#` with no name.
+pub const EMPTY_VIRTUAL: &str =
+    "config-layers-macros-empty-virtual: a virtual segment is #name; a key that starts with # is written quoted";
+
+/// `message`, and the byte of the literal's text it is at.
+pub fn located(message: &str, at: usize) -> String {
+    format!("{message} at={at}")
+}
 
 /// What `path!` is given: the literal, then the expressions `{}` take.
 struct Input {
@@ -45,8 +50,8 @@ impl Parse for Input {
     fn parse(input: ParseStream<'_>) -> syn::Result<Input> {
         let lit = input.parse()?;
         let mut positional = Vec::new();
-        if input.parse::<Option<Token![,]>>()?.is_some() {
-            positional = Punctuated::<Expr, Token![,]>::parse_terminated(input)?
+        if input.parse::<Option<Tok![,]>>()?.is_some() {
+            positional = Punctuated::<Expr, Tok![,]>::parse_terminated(input)?
                 .into_iter()
                 .collect();
         }
@@ -54,62 +59,49 @@ impl Parse for Input {
     }
 }
 
-/// A hole of the literal.
-enum Hole {
+/// A key's text: a hole, or the key.
+enum Class {
     /// `{}`: the next expression.
     Next,
     /// `{name}`: the variable `name`.
     Named(String),
+    Text(String),
 }
 
-/// The marker standing for hole `n` while doc-path reads the path.
-fn marker(n: usize) -> char {
-    char::from_u32(0xE000 + u32::try_from(n).unwrap_or(0)).unwrap_or('\u{E000}')
-}
-
-fn is_marker(c: char) -> bool {
-    ('\u{E000}'..='\u{F8FF}').contains(&c)
-}
-
-/// The literal's text with each hole swapped for its marker, and the holes.
-fn holes(text: &str, span: Span) -> syn::Result<(String, Vec<Hole>)> {
-    let err = |message: &str| syn::Error::new(span, message);
-    if text.chars().any(is_marker) {
-        return Err(err(RESERVED_CHARACTER));
+/// What the key `text`, written at byte `at`, is: braces are holes only in a
+/// whole bare key, and `{{` and `}}` are braces anywhere.
+fn classify(text: &str, quoted: bool, at: usize, span: Span) -> syn::Result<Class> {
+    let err = |message: &str| syn::Error::new(span, located(message, at));
+    if !quoted && text.len() >= 2 && text.starts_with('{') && text.ends_with('}') {
+        let inner = &text[1..text.len() - 1];
+        if !inner.contains(['{', '}']) {
+            return match inner {
+                "" => Ok(Class::Next),
+                name if syn::parse_str::<Ident>(name).is_ok() => Ok(Class::Named(name.into())),
+                _ => Err(err(BAD_HOLE)),
+            };
+        }
     }
     let mut out = String::new();
-    let mut holes = Vec::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match (c, chars.peek()) {
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match (c, chars.peek().map(|&(_, n)| n)) {
             ('{', Some('{')) | ('}', Some('}')) => {
                 chars.next();
                 out.push(c);
             }
-            ('{', _) => {
-                let mut inner = String::new();
-                loop {
-                    match chars.next() {
-                        Some('}') => break,
-                        Some(n) => inner.push(n),
-                        None => return Err(err(UNMATCHED_BRACE)),
-                    }
-                }
-                let hole = if inner.is_empty() {
-                    Hole::Next
-                } else if syn::parse_str::<Ident>(&inner).is_ok() {
-                    Hole::Named(inner)
+            ('{' | '}', _) => {
+                let closes = c == '{' && text[i..].contains('}');
+                return Err(err(if closes {
+                    HOLE_NOT_WHOLE_SEGMENT
                 } else {
-                    return Err(err(BAD_HOLE));
-                };
-                out.push(marker(holes.len()));
-                holes.push(hole);
+                    UNMATCHED_BRACE
+                }));
             }
-            ('}', _) => return Err(err(UNMATCHED_BRACE)),
             _ => out.push(c),
         }
     }
-    Ok((out, holes))
+    Ok(Class::Text(out))
 }
 
 /// The tokens `path!(input)` expands to.
@@ -119,56 +111,65 @@ fn holes(text: &str, span: Span) -> syn::Result<(String, Vec<Hole>)> {
 pub fn path(input: TokenStream) -> syn::Result<TokenStream> {
     let Input { lit, positional } = syn::parse2(input)?;
     let span = lit.span();
-    let (text, holes) = holes(&lit.value(), span)?;
-    let doc_path = DocPath::parse(&text).map_err(|e| syn::Error::new(span, e))?;
+    let tokens = doc_path::lex(&lit.value()).map_err(|e| syn::Error::new(span, e))?;
     let mut positional = positional.into_iter();
     let mut calls = Vec::new();
-    for segment in doc_path.segments() {
-        calls.push(call(segment, &holes, &mut positional, span)?);
+    for token in &tokens {
+        calls.push(call(token, &mut positional, span)?);
     }
     if positional.next().is_some() {
-        return Err(syn::Error::new(span, UNUSED_ARGUMENT));
+        return Err(syn::Error::new(span, located(UNUSED_ARGUMENT, 0)));
     }
     Ok(quote!(::config_layers::Path::root() #(#calls)*))
 }
 
 /// The builder call for one segment.
 fn call(
-    segment: &Segment,
-    holes: &[Hole],
+    token: &Token,
     positional: &mut impl Iterator<Item = Expr>,
     span: Span,
 ) -> syn::Result<TokenStream> {
-    let err = |message: &str| syn::Error::new(span, message);
-    match segment {
-        Segment::Index(n) => Ok(quote!(.index(#n))),
-        Segment::Key(key) if key.chars().any(is_marker) => {
-            let mut chars = key.chars();
-            let (Some(only), None) = (chars.next(), chars.next()) else {
-                return Err(err(HOLE_NOT_WHOLE_SEGMENT));
-            };
-            let n = u32::from(only) - 0xE000;
-            match &holes[n as usize] {
-                Hole::Named(name) => {
-                    let ident = Ident::new(name, span);
-                    Ok(quote!(.key(&#ident)))
-                }
-                Hole::Next => {
-                    let expr = positional.next().ok_or_else(|| err(TOO_FEW_ARGUMENTS))?;
-                    Ok(quote!(.key(&(#expr))))
-                }
-            }
+    let at = token.at;
+    let err = |message: &str| syn::Error::new(span, located(message, at));
+    let (text, quoted) = match &token.lexeme {
+        Lexeme::Index(n) => return Ok(quote!(.index(#n))),
+        Lexeme::Quoted(text) => (text, true),
+        Lexeme::Bare(text) => (text, false),
+    };
+    if !quoted && text == "*" {
+        return Ok(quote!(.wildcard()));
+    }
+    if let (false, Some(name)) = (quoted, text.strip_prefix('#')) {
+        return overlay(name, span, at);
+    }
+    match classify(text, quoted, at, span)? {
+        Class::Text(key) => Ok(quote!(.key(#key))),
+        Class::Named(name) => {
+            let ident = Ident::new(&name, span);
+            Ok(quote!(.key(&#ident)))
         }
-        Segment::Key(key) => Ok(quote!(.key(#key))),
-        Segment::Virtual(name) if name.chars().any(is_marker) => Err(err(HOLE_NOT_WHOLE_SEGMENT)),
-        Segment::Virtual(name) if name == "used" => Ok(quote!(.overlay(::config_layers::USED))),
-        Segment::Virtual(name) => {
-            let ident =
-                syn::parse_str::<Ident>(&name.to_uppercase()).map_err(|_| err(BAD_OVERLAY_NAME))?;
-            let ident = Ident::new(&ident.to_string(), span);
-            Ok(quote!(.overlay(#ident)))
+        Class::Next => {
+            let expr = positional.next().ok_or_else(|| err(TOO_FEW_ARGUMENTS))?;
+            Ok(quote!(.key(&(#expr))))
         }
     }
+}
+
+/// The call for the virtual segment `#name`: the const `NAME` in scope.
+fn overlay(name: &str, span: Span, at: usize) -> syn::Result<TokenStream> {
+    let err = |message: &str| syn::Error::new(span, located(message, at));
+    if name.is_empty() {
+        return Err(err(EMPTY_VIRTUAL));
+    }
+    if name.contains(['{', '}']) {
+        return Err(err(HOLE_NOT_WHOLE_SEGMENT));
+    }
+    if name == "used" {
+        return Ok(quote!(.overlay(::config_layers::USED)));
+    }
+    let upper = syn::parse_str::<Ident>(&name.to_uppercase()).map_err(|_| err(BAD_OVERLAY_NAME))?;
+    let ident = Ident::new(&upper.to_string(), span);
+    Ok(quote!(.overlay(#ident)))
 }
 
 #[cfg(test)]

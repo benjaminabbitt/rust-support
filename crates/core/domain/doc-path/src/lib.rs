@@ -5,10 +5,6 @@
 //!   `[`, `]`, `"` and `\`; any other key is written quoted, `"a.b"`, with
 //!   `\"` for a quote and `\\` for a backslash in it. So `tool."ruff.lint"`
 //!   is two keys, `tool` and `ruff.lint`, and `""` is the empty key.
-//! - **A virtual segment** is `#name`, bare: a computed node, not a stored
-//!   one (`auth.#used`). The name ends where a bare key does and is not
-//!   empty. A key that starts with `#` is written quoted, `"#used"`, and
-//!   stays a [`Segment::Key`]; a `#` inside a bare key is part of the key.
 //! - **An index** is `[n]`, decimal digits, after a key or another index,
 //!   or first: `[1].spec` is the key `spec` of the second item of a
 //!   sequence at the root.
@@ -34,8 +30,38 @@ pub enum Segment {
     Key(String),
     /// A sequence's item, counted from 0.
     Index(usize),
-    /// A computed node, not a stored one, written `#name` bare.
-    Virtual(String),
+}
+
+/// What one segment of a path's text is, before any meaning is given to it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Lexeme {
+    /// A key written bare: its text as written, which a reader may give a
+    /// meaning of its own (a `*`, a `#name`).
+    Bare(String),
+    /// A key written quoted: its text unescaped. Quoted, it has no meaning
+    /// but being that key.
+    Quoted(String),
+    /// An index `[n]`.
+    Index(usize),
+}
+
+/// One segment as written: what it is, and the byte of the text it starts at
+/// (the opening quote of a quoted key, the `[` of an index).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Token {
+    pub lexeme: Lexeme,
+    pub at: usize,
+}
+
+/// The segments of `text` as written, in order, under the same grammar and
+/// the same errors as [`DocPath::parse`], which reads them as keys and
+/// indexes. For a reader that gives some bare keys a meaning of its own,
+/// and wants a refusal to name the byte it is at.
+///
+/// # Errors
+/// [`PathError`] for text that is not a path.
+pub fn lex(text: &str) -> Result<Vec<Token>, PathError> {
+    Parser { text, at: 0 }.path()
 }
 
 /// A path from a document's root: its segments, in order.
@@ -64,7 +90,14 @@ impl DocPath {
     /// # Errors
     /// [`PathError`] for text that is not one.
     pub fn parse(text: &str) -> Result<DocPath, PathError> {
-        Parser { text, at: 0 }.path()
+        let segments = lex(text)?
+            .into_iter()
+            .map(|token| match token.lexeme {
+                Lexeme::Bare(key) | Lexeme::Quoted(key) => Segment::Key(key),
+                Lexeme::Index(n) => Segment::Index(n),
+            })
+            .collect();
+        Ok(DocPath(segments))
     }
 
     /// The segments, from the root.
@@ -118,13 +151,9 @@ impl FromStr for DocPath {
     }
 }
 
-/// The characters that end a bare key or a virtual name.
-const DELIMITERS: [char; 5] = ['.', '[', ']', '"', '\\'];
-
-/// Whether `key` is written without quotes: a leading `#` would read as a
-/// virtual segment.
+/// Whether `key` is written without quotes.
 fn bare(key: &str) -> bool {
-    !key.is_empty() && !key.starts_with('#') && !key.contains(DELIMITERS)
+    !key.is_empty() && !key.contains(['.', '[', ']', '"', '\\'])
 }
 
 fn write_key(key: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -152,12 +181,6 @@ impl fmt::Display for DocPath {
                     write_key(key, f)?;
                 }
                 Segment::Index(n) => write!(f, "[{n}]")?,
-                Segment::Virtual(name) => {
-                    if i > 0 {
-                        f.write_str(".")?;
-                    }
-                    write!(f, "#{name}")?;
-                }
             }
         }
         Ok(())
@@ -179,21 +202,21 @@ impl Parser<'_> {
         &self.text[self.at..]
     }
 
-    fn path(mut self) -> Result<DocPath, PathError> {
-        let mut segments = Vec::new();
+    fn path(mut self) -> Result<Vec<Token>, PathError> {
+        let mut tokens = Vec::new();
         if self.text.is_empty() {
-            return Ok(DocPath(segments));
+            return Ok(tokens);
         }
         if !self.rest().starts_with('[') {
-            segments.push(self.key()?);
+            tokens.push(self.token(Parser::key)?);
         }
         while let Some(c) = self.rest().chars().next() {
             match c {
                 '.' => {
                     self.at += 1;
-                    segments.push(self.key()?);
+                    tokens.push(self.token(Parser::key)?);
                 }
-                '[' => segments.push(self.index()?),
+                '[' => tokens.push(self.token(Parser::index)?),
                 _ => {
                     return Err(PathError::Unexpected {
                         path: self.text.to_string(),
@@ -203,35 +226,38 @@ impl Parser<'_> {
                 }
             }
         }
-        Ok(DocPath(segments))
+        Ok(tokens)
     }
 
-    fn key(&mut self) -> Result<Segment, PathError> {
-        if self.rest().starts_with('"') {
-            return self.quoted();
-        }
-        let virtual_name = self.rest().starts_with('#');
-        if virtual_name {
-            self.at += 1;
-        }
-        let len = self.rest().find(DELIMITERS).unwrap_or(self.rest().len());
-        if len == 0 && virtual_name {
-            self.at -= 1;
-            return Err(self.error(|path, at| PathError::EmptyVirtual { path, at }));
-        }
-        if len == 0 {
-            return Err(self.error(|path, at| PathError::EmptyKey { path, at }));
-        }
-        let name = self.rest()[..len].to_string();
-        self.at += len;
-        Ok(if virtual_name {
-            Segment::Virtual(name)
-        } else {
-            Segment::Key(name)
+    /// The segment `read` reads, with the byte it starts at.
+    fn token(
+        &mut self,
+        read: fn(&mut Self) -> Result<Lexeme, PathError>,
+    ) -> Result<Token, PathError> {
+        let at = self.at;
+        Ok(Token {
+            lexeme: read(self)?,
+            at,
         })
     }
 
-    fn quoted(&mut self) -> Result<Segment, PathError> {
+    fn key(&mut self) -> Result<Lexeme, PathError> {
+        if self.rest().starts_with('"') {
+            return self.quoted().map(Lexeme::Quoted);
+        }
+        let len = self
+            .rest()
+            .find(['.', '[', ']', '"', '\\'])
+            .unwrap_or(self.rest().len());
+        if len == 0 {
+            return Err(self.error(|path, at| PathError::EmptyKey { path, at }));
+        }
+        let key = self.rest()[..len].to_string();
+        self.at += len;
+        Ok(Lexeme::Bare(key))
+    }
+
+    fn quoted(&mut self) -> Result<String, PathError> {
         let open = self.at;
         let mut key = String::new();
         let mut chars = self.rest()[1..].char_indices();
@@ -239,7 +265,7 @@ impl Parser<'_> {
             match c {
                 '"' => {
                     self.at += 1 + i + 1;
-                    return Ok(Segment::Key(key));
+                    return Ok(key);
                 }
                 '\\' => match chars.next() {
                     Some((_, e @ ('"' | '\\'))) => key.push(e),
@@ -261,7 +287,7 @@ impl Parser<'_> {
         })
     }
 
-    fn index(&mut self) -> Result<Segment, PathError> {
+    fn index(&mut self) -> Result<Lexeme, PathError> {
         let open = self.at;
         let body = &self.rest()[1..];
         let Some(close) = body.find(']') else {
@@ -282,7 +308,7 @@ impl Parser<'_> {
         }
         let n = digits.parse().map_err(|_| bad())?;
         self.at += 1 + close + 1;
-        Ok(Segment::Index(n))
+        Ok(Lexeme::Index(n))
     }
 }
 

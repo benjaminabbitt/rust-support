@@ -20,6 +20,15 @@ pub enum LayersError {
         at: String,
         segment: String,
     },
+    /// Text that is not a path: doc-path's grammar refuses it. `cause` is
+    /// doc-path's code for why, `at` the byte it refuses at.
+    BadPath {
+        path: String,
+        at: usize,
+        cause: String,
+    },
+    /// A `#` with no name after it: `a.#`, `#.b`.
+    EmptyVirtual { path: String, at: usize },
     /// A node that does not decode as the type asked for.
     DecodeFailed { path: String, reason: String },
 }
@@ -39,6 +48,8 @@ impl Diagnostic for LayersError {
             Self::DuplicateOverlay { .. } => code!("duplicate-overlay"),
             Self::BadAt { .. } => code!("bad-at"),
             Self::DecodeFailed { .. } => code!("decode-failed"),
+            Self::BadPath { .. } => code!("bad-path"),
+            Self::EmptyVirtual { .. } => code!("empty-virtual"),
         }
     }
 
@@ -60,6 +71,14 @@ impl Diagnostic for LayersError {
                 ("at", at.as_str().into()),
                 ("segment", segment.as_str().into()),
             ],
+            Self::BadPath { path, at, cause } => vec![
+                ("path", path.as_str().into()),
+                ("at", Arg::from(*at)),
+                ("cause", cause.as_str().into()),
+            ],
+            Self::EmptyVirtual { path, at } => {
+                vec![("path", path.as_str().into()), ("at", Arg::from(*at))]
+            }
             Self::DecodeFailed { path, reason } => vec![
                 ("path", path.as_str().into()),
                 ("reason", reason.as_str().into()),
@@ -99,6 +118,15 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             overlay: "env".into(),
             at: "agents[0]".into(),
             segment: "[0]".into(),
+        }),
+        Box::new(LayersError::BadPath {
+            path: "a..b".into(),
+            at: 2,
+            cause: "doc-path-empty-key".into(),
+        }),
+        Box::new(LayersError::EmptyVirtual {
+            path: "a.#".into(),
+            at: 2,
         }),
         Box::new(LayersError::DecodeFailed {
             path: "agents.batch".into(),

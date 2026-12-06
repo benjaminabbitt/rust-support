@@ -10,8 +10,6 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 pub enum PathError {
     /// A bare key with nothing in it: `a..b`, `a.`, `.a`.
     EmptyKey { path: String, at: usize },
-    /// A `#` with no name after it: `a.#`, `#.b`.
-    EmptyVirtual { path: String, at: usize },
     /// A quote opened at `at` and never closed.
     UnclosedQuote { path: String, at: usize },
     /// An escape in a quoted key other than `\"` and `\\`.
@@ -34,6 +32,19 @@ pub enum PathError {
     },
 }
 
+impl PathError {
+    /// The byte of the text the refusal is at.
+    pub fn at(&self) -> usize {
+        match self {
+            Self::EmptyKey { at, .. }
+            | Self::UnclosedQuote { at, .. }
+            | Self::BadEscape { at, .. }
+            | Self::BadIndex { at, .. }
+            | Self::Unexpected { at, .. } => *at,
+        }
+    }
+}
+
 impl fmt::Display for PathError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         coded_diagnostic::display(self, f)
@@ -46,7 +57,6 @@ impl Diagnostic for PathError {
     fn code(&self) -> &str {
         match self {
             Self::EmptyKey { .. } => code!("empty-key"),
-            Self::EmptyVirtual { .. } => code!("empty-virtual"),
             Self::UnclosedQuote { .. } => code!("unclosed-quote"),
             Self::BadEscape { .. } => code!("bad-escape"),
             Self::BadIndex { .. } => code!("bad-index"),
@@ -57,9 +67,7 @@ impl Diagnostic for PathError {
     fn args(&self) -> Vec<(&str, Arg)> {
         let at = |n: &usize| Arg::from(*n);
         match self {
-            Self::EmptyKey { path, at: n }
-            | Self::EmptyVirtual { path, at: n }
-            | Self::UnclosedQuote { path, at: n } => {
+            Self::EmptyKey { path, at: n } | Self::UnclosedQuote { path, at: n } => {
                 vec![("path", path.as_str().into()), ("at", at(n))]
             }
             Self::BadEscape { path, found, at: n }
@@ -95,10 +103,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let path = || "a.b".to_string();
     vec![
         Box::new(PathError::EmptyKey {
-            path: path(),
-            at: 2,
-        }),
-        Box::new(PathError::EmptyVirtual {
             path: path(),
             at: 2,
         }),

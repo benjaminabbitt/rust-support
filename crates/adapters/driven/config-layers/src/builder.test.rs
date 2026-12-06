@@ -42,7 +42,7 @@ fn a_stack_may_name_the_built_in_used_and_a_registered_overlay() {
         .layer("only", empty())
         .overlay(ENGINE)
         .at(path!("agents.*"))
-        .base_from_key("engine", "engines")
+        .base_from_key(path!("engine"), path!("engines"))
         .overlay(ENV)
         .at(path!("agents.*"))
         .stack([path!("#engine.env"), path!("#engine.auth.#used.env")])
@@ -57,10 +57,10 @@ fn an_overlay_registered_twice_is_refused_by_code() {
             .layer("only", empty())
             .overlay(ENGINE)
             .at(path!("agents.*"))
-            .base_from_key("engine", "engines")
+            .base_from_key(path!("engine"), path!("engines"))
             .overlay(ENGINE)
             .at(path!("jobs.*"))
-            .base_from_key("engine", "engines"),
+            .base_from_key(path!("engine"), path!("engines")),
     );
     assert_eq!(err.code(), code!("duplicate-overlay"));
     assert_eq!(

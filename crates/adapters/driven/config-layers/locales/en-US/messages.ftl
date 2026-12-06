@@ -6,3 +6,5 @@ unregistered-overlay = the stack of the overlay { $overlay } names #{ $named }, 
 duplicate-overlay = the overlay { $overlay } is registered twice
 bad-at = the overlay { $overlay } is placed at { $at }, which has { $segment }: only keys and the one-segment * are placed at
 decode-failed = the node at { $path } does not decode as the type asked for: { $reason }
+bad-path = the path { $path } is not one at byte { $at }: { $cause }
+empty-virtual = the path { $path } has a # with no name after it at byte { $at }: a virtual segment is #name, and a key that starts with # is written quoted

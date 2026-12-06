@@ -13,10 +13,10 @@ use tidemark_files::Value;
 
 use crate::{GraphBuilder, LayersError, Path};
 
-/// Which layer a node, or a leaf, came from: the index of the layer, in the
-/// order the builder added them (0 is the lowest). A mapping's origin is
-/// the highest layer that holds that mapping; a leaf's, the layer whose
-/// value won. [`Graph::layer_name`] says its name.
+/// Which layer a leaf came from: the index of the layer, in the order the
+/// builder added them (0 is the lowest), the one whose value won. Only a
+/// [`Leaf`] has one: a mapping is a composite of several layers, and any one
+/// label would be wrong for it. [`Graph::layer_name`] says its name.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Origin {
     pub layer: usize,
@@ -72,11 +72,6 @@ impl<'g> NodeRef<'g> {
     /// and `graph.get(a.b.c)` are the same node.
     pub fn get(&self, relative: &Path) -> Option<NodeRef<'g>> {
         let _ = relative;
-        todo!()
-    }
-
-    /// The layer this node came from (see [`Origin`]).
-    pub fn origin(&self) -> Origin {
         todo!()
     }
 

@@ -178,7 +178,6 @@ fn node_at(root: &CstRootNode, path: &DocPath) -> Option<CstNode> {
         .try_fold(root.value()?, |node, segment| match segment {
             Segment::Key(key) => node.as_object()?.get(key)?.value(),
             Segment::Index(i) => node.as_array()?.elements().get(*i).cloned(),
-            Segment::Virtual(_) => None,
         })
 }
 
@@ -205,7 +204,6 @@ impl Json {
                         .and_then(|o| o.get(&key))
                         .ok_or_else(no_such)?
                         .set_value(value_of(value)?),
-                    Segment::Virtual(_) => return Err(no_such()),
                     Segment::Index(_) => {
                         node_at(root, path)
                             .and_then(|n| replace(n, value_of(value).ok()?))
@@ -259,7 +257,6 @@ impl Json {
             Segment::Index(i) => {
                 parent.as_array().ok_or_else(no_such)?.insert(i, value);
             }
-            Segment::Virtual(_) => return Err(no_such()),
         }
         Ok(())
     }
@@ -286,7 +283,6 @@ fn remove(root: &CstRootNode, path: &DocPath) -> Option<()> {
     match last {
         Segment::Key(key) => parent.as_object()?.get(&key)?.remove(),
         Segment::Index(_) => node_at(root, path)?.remove(),
-        Segment::Virtual(_) => return None,
     }
     tidy_open(&parent);
     Some(())

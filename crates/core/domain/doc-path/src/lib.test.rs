@@ -1,4 +1,4 @@
-use super::{DocPath, PathError, Segment};
+use super::{lex, DocPath, Lexeme, PathError, Segment, Token};
 
 fn key(k: &str) -> Segment {
     Segment::Key(k.into())
@@ -182,85 +182,63 @@ fn anything_but_a_dot_or_a_bracket_after_a_segment_is_refused() {
     assert_eq!(error("a\\b"), unexpected("a\\b", "\\", 1));
 }
 
-fn virt(name: &str) -> Segment {
-    Segment::Virtual(name.into())
+fn lexed(text: &str) -> Vec<Token> {
+    lex(text).unwrap()
+}
+
+fn token(lexeme: Lexeme, at: usize) -> Token {
+    Token { lexeme, at }
 }
 
 #[test]
-fn a_bare_hash_segment_is_a_virtual_one() {
-    assert_eq!(parsed("#used"), [virt("used")]);
+fn the_lexer_gives_each_segment_as_written_with_its_byte() {
     assert_eq!(
-        parsed("auth.#used.env"),
-        [key("auth"), virt("used"), key("env")]
-    );
-    assert_eq!(
-        parsed("agents.batch.#engine[0]"),
+        lexed("a.\"b.c\"[12].#d.*"),
         [
-            key("agents"),
-            key("batch"),
-            virt("engine"),
-            Segment::Index(0)
+            token(Lexeme::Bare("a".into()), 0),
+            token(Lexeme::Quoted("b.c".into()), 2),
+            token(Lexeme::Index(12), 7),
+            token(Lexeme::Bare("#d".into()), 12),
+            token(Lexeme::Bare("*".into()), 15),
         ]
     );
+    assert_eq!(lexed("[1].spec")[0], token(Lexeme::Index(1), 0));
+    assert_eq!(lexed(""), []);
 }
 
 #[test]
-fn a_hash_inside_a_bare_key_is_part_of_the_key() {
-    assert_eq!(parsed("a#b"), [key("a#b")]);
-    assert_eq!(parsed("x.a#b"), [key("x"), key("a#b")]);
-}
-
-#[test]
-fn a_quoted_hash_key_stays_a_key() {
-    assert_eq!(parsed("\"#used\""), [key("#used")]);
-    assert_eq!(parsed("a.\"#used\".b"), [key("a"), key("#used"), key("b")]);
-}
-
-#[test]
-fn a_key_that_starts_with_a_hash_is_written_quoted_and_a_virtual_bare() {
-    assert_eq!(DocPath::key("#used").to_string(), "\"#used\"");
-    assert_eq!(DocPath::key("a#b").to_string(), "a#b");
-    let virtual_path = DocPath::root().child_key("auth").with(virt("used"));
-    assert_eq!(virtual_path.to_string(), "auth.#used");
-    assert_ne!(virtual_path, DocPath::parse("auth.\"#used\"").unwrap());
-}
-
-#[test]
-fn virtual_and_hash_keys_display_back_to_the_text_that_parses_to_the_same_path() {
-    for text in [
-        "#used",
-        "auth.#used.env",
-        "agents.\"a.b\".#engine.auth.#used[2]",
-        "\"#used\"",
-        "a.\"#k\".#v",
-        "a#b",
-    ] {
-        let path = DocPath::parse(text).unwrap();
-        assert_eq!(path.to_string(), text);
-        assert_eq!(text.parse::<DocPath>().unwrap(), path);
-    }
-}
-
-#[test]
-fn a_hash_with_no_name_is_refused_where_it_is() {
-    let empty = |text: &str, at: usize| PathError::EmptyVirtual {
-        path: text.into(),
-        at,
-    };
-    assert_eq!(error("#"), empty("#", 0));
-    assert_eq!(error("a.#"), empty("a.#", 2));
-    assert_eq!(error("a.#.b"), empty("a.#.b", 2));
-    assert_eq!(error("#[0]"), empty("#[0]", 0));
-}
-
-#[test]
-fn a_virtual_name_ends_where_a_bare_key_does() {
+fn a_quoted_key_is_unescaped_and_a_bare_one_is_as_written() {
     assert_eq!(
-        error("#a\"b\""),
-        PathError::Unexpected {
-            path: "#a\"b\"".into(),
-            found: "\"".into(),
-            at: 2
-        }
+        lexed("\"say \\\"hi\\\"\".x"),
+        [
+            token(Lexeme::Quoted("say \"hi\"".into()), 0),
+            token(Lexeme::Bare("x".into()), 13),
+        ]
     );
+    assert_eq!(lexed("\"*\"")[0].lexeme, Lexeme::Quoted("*".into()));
+    assert_eq!(lexed("*")[0].lexeme, Lexeme::Bare("*".into()));
+}
+
+#[test]
+fn the_lexer_refuses_what_parse_refuses_at_the_same_byte() {
+    for text in ["a..b", "a.", "a.\"bc", "a[x]", "a]", "x.\"a\\nb\"", "[0]x"] {
+        let lexed = lex(text).unwrap_err();
+        assert_eq!(lexed, error(text), "{text}");
+    }
+    assert_eq!(error("a..b").at(), 2);
+    assert_eq!(error("a]").at(), 1);
+}
+
+#[test]
+fn parse_is_the_lexer_read_as_keys_and_indexes() {
+    for text in ["a.b[0].c", "tool.\"ruff.lint\"", "#used.*", "[1].spec", ""] {
+        let segments: Vec<Segment> = lexed(text)
+            .into_iter()
+            .map(|t| match t.lexeme {
+                Lexeme::Bare(k) | Lexeme::Quoted(k) => Segment::Key(k),
+                Lexeme::Index(n) => Segment::Index(n),
+            })
+            .collect();
+        assert_eq!(parsed(text), segments);
+    }
 }

@@ -26,14 +26,6 @@ the path { $path } has an empty key at byte { $at }: an empty key is written ""
 
 Args: `at`, `path`.
 
-## doc-path-empty-virtual
-
-```fluent
-the path { $path } has a # with no name after it at byte { $at }: a virtual segment is #name, and a key that starts with # is written quoted
-```
-
-Args: `at`, `path`.
-
 ## doc-path-unclosed-quote
 
 ```fluent
