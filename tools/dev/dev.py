@@ -460,6 +460,7 @@ def cmd_pins_check(ctx, args):
                 if d.package in lock_names and mdir in in_ws and (d.package, norm_url(d.url), d.rev) not in lock_have:
                     bad.append(f"Cargo.lock does not hold {d.package} at {d.rev[:8]} from git "
                                f"({m}): stale, or rewritten by a [patch] (run cargo local-pins clear, or cargo update -p {d.package})")
+    load_pins(project)  # a pins.toml of another schema, or needing a newer module, is refused
     if bad:
         raise Fail("pins-check failed:\n  " + "\n  ".join(bad))
     say("pins-check: ok")
