@@ -22,9 +22,8 @@ this before, were removed in 2.0.0; `pins-check` refuses a tracked
 `.cargo/local-pins.toml`.
 
 **Moving pins is not this module's job either.** `cargo local-pins repin` does
-it. The module's `repin` recipe and the `pins.toml` `[[site]]` tables (a pin
-outside Cargo.toml, rewritten and checked) were removed in 3.0.0; a `[[site]]`
-still in a `pins.toml` is ignored.
+it. A pin lives only in Cargo.toml: anything else that needs the rev derives it
+from there.
 
 ## Layout
 
