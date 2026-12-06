@@ -21,6 +21,11 @@ Cargo.lock. The module's `local`, `local-off` and `refresh` recipes, which did
 this before, were removed in 2.0.0; `pins-check` refuses a tracked
 `.cargo/local-pins.toml`.
 
+**Moving pins is not this module's job either.** `cargo local-pins repin` does
+it. The module's `repin` recipe and the `pins.toml` `[[site]]` tables (a pin
+outside Cargo.toml, rewritten and checked) were removed in 3.0.0; a `[[site]]`
+still in a `pins.toml` is ignored.
+
 ## Layout
 
     tools/dev/
@@ -53,7 +58,7 @@ version is the repository's, and `VERSION` says which).
 
 | recipe | what it does |
 |---|---|
-| `dev::pins-check` | pre-commit: no `[patch]`/`[replace]`, no path dependency outside the repository, no tracked `.cargo/config.toml` with `[patch]`/`[replace]`/`paths`, no tracked `.cargo/local-pins.toml`; every git dependency a full 40-hex `rev` (no branch/tag); Cargo.lock holds each pin from git (catches a lock rewritten by a local-pins patch); `pins.toml` sites agree with Cargo.toml |
+| `dev::pins-check` | pre-commit: no `[patch]`/`[replace]`, no path dependency outside the repository, no tracked `.cargo/config.toml` with `[patch]`/`[replace]`/`paths`, no tracked `.cargo/local-pins.toml`; every git dependency a full 40-hex `rev` (no branch/tag); Cargo.lock holds each pin from git (catches a lock rewritten by a local-pins patch) |
 | `dev::pins-reachable [--no-fetch]` | pre-push: every pinned hash (Cargo.toml, Cargo.lock, submodule pointers) is on its dependency's remote default branch, else `push <dep> first (or run just land)` |
 | `dev::land [REPO...] [--go] [--no-fetch] [--keep-going]` | push order across repositories (dependencies first) from their pins and the registry; a dry run unless `--go` |
 | `dev::doctor` | report registry, siblings, git sources and the checkout each resolves to, whether `.cargo/local-pins.toml` exists, submodules, what is missing; exit 1 on a problem |
@@ -85,15 +90,9 @@ serves the URLs of the repositories it replaced.
 
     schema = 1                 # must equal the module's schema; refused otherwise
     min_version = "1.0.0"      # optional: the module VERSION needed
-    [[site]]                   # a pin outside Cargo.toml: constant, manifest, doc text
-    dep = "angzarr-embedded"   # registry name of the dependency
-    file = "crates/x/src/lib.rs"                      # path or glob
-    pattern = 'ANGZARR_EMBEDDED_REV: &str = "{rev}"'  # literal text, {rev} = the 40-hex hash
     [[check]]                  # extra check `land` runs before pushing this repository
     name = "core lockstep"
     run = ["just", "check-core-lockstep"]
-
-Patterns are matched literally around `{rev}`: never free-form rewriting.
 
 ## Hooks (lefthook snippet; never run `lefthook install` in a shared checkout)
 

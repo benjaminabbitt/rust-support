@@ -13,7 +13,7 @@ this file), or directly:
 Commands (the module's recipes are `dev::<command>`):
 
     pins-check        pre-commit: nothing path-based (no tracked .cargo/local-pins.toml),
-                      full-hash pins, sites agree
+                      full-hash pins
     pins-reachable [--no-fetch]
                       pre-push: every pinned hash is on its dependency's remote
     land [REPO...] [--go] [--no-fetch] [--keep-going]
@@ -36,10 +36,6 @@ A repository's pins.toml (schema 1) declares what is repo-specific:
 
     schema = 1
     min_version = "1.0.0"
-    [[site]]                               # a pin outside Cargo.toml
-    dep = "angzarr-embedded"               # registry name of the dependency
-    file = "crates/x/src/lib.rs"           # a path or glob
-    pattern = 'ANGZARR_EMBEDDED_REV: &str = "{rev}"'   # {rev} is the 40-hex pin
     [[check]]                              # an extra check `land` runs before pushing
     name = "lockstep"
     run = ["just", "check-core-lockstep"]
@@ -390,7 +386,7 @@ def pins_of(project):
 def load_pins(project):
     path = os.path.join(project, "pins.toml")
     if not os.path.isfile(path):
-        return {"site": [], "check": []}
+        return {"check": []}
     doc = read_toml(path)
     if doc is None:
         raise Fail(f"{path} is not valid TOML")
@@ -400,21 +396,8 @@ def load_pins(project):
     need = doc.get("min_version")
     if need and vtuple(need) > vtuple(version()):
         raise Fail(f"{path} needs module version >= {need}; this is {version()}")
-    doc.setdefault("site", [])
     doc.setdefault("check", [])
     return doc
-
-
-def site_regex(pattern):
-    if "{rev}" not in pattern:
-        raise Fail(f"site pattern {pattern!r} has no {{rev}}")
-    parts = pattern.split("{rev}")
-    return re.compile("(?P<rev>[0-9a-fA-F]{40})".join(re.escape(p) for p in parts))
-
-
-def site_files(project, site):
-    hits = sorted(glob.glob(os.path.join(project, site["file"]), recursive=True))
-    return [h for h in hits if os.path.isfile(h)]
 
 
 # ---- pins-check ---------------------------------------------------------------
@@ -450,7 +433,6 @@ def cmd_pins_check(ctx, args):
     lock_have = {(p["name"], norm_url(p["source"][4:]), p["source"].rsplit("#", 1)[-1])
                  for p in (lock or {}).get("package", []) if p.get("source", "").startswith("git+")}
     lock_names = {p["name"] for p in (lock or {}).get("package", [])}
-    revs_by_dep = {}
     for m in manifests(project):
         mdir = os.path.dirname(m)
         doc = read_toml(os.path.join(project, m))
@@ -474,27 +456,10 @@ def cmd_pins_check(ctx, args):
             elif not HEX40.match(d.rev):
                 bad.append(f"{m}: {d.package} rev {d.rev!r} is not a full 40-hex hash")
             else:
-                revs_by_dep.setdefault(ctx.name_of(d.url), set()).add(d.rev)
                 # (a workspace dependency nothing uses is not in the lock at all)
                 if d.package in lock_names and mdir in in_ws and (d.package, norm_url(d.url), d.rev) not in lock_have:
                     bad.append(f"Cargo.lock does not hold {d.package} at {d.rev[:8]} from git "
                                f"({m}): stale, or rewritten by a [patch] (run cargo local-pins clear, or cargo update -p {d.package})")
-    for site in load_pins(project)["site"]:
-        rx = site_regex(site["pattern"])
-        files = site_files(project, site)
-        if not files:
-            bad.append(f"pins.toml site {site['file']}: no such file")
-        for fp in files:
-            rel = os.path.relpath(fp, project)
-            with open(fp, errors="replace") as fh:
-                found = [m.group("rev") for m in rx.finditer(fh.read())]
-            if not found:
-                bad.append(f"{rel}: pins.toml pattern {site['pattern']!r} not found")
-            want = revs_by_dep.get(site["dep"])
-            for h in found:
-                if want and h not in want:
-                    bad.append(f"{rel}: pins {site['dep']} at {h[:8]}, Cargo.toml pins "
-                               f"{', '.join(sorted(r[:8] for r in want))} (run `cargo local-pins repin`)")
     if bad:
         raise Fail("pins-check failed:\n  " + "\n  ".join(bad))
     say("pins-check: ok")
@@ -717,7 +682,7 @@ def cmd_doctor(ctx, args):
         problems += [f"{e.name}: {p} is missing" for p in miss]
     try:
         pins = load_pins(ctx.project)
-        say(f"pins.toml      {'schema ' + str(SCHEMA) + ', ' + str(len(pins['site'])) + ' site(s), ' + str(len(pins['check'])) + ' check(s)' if os.path.isfile(os.path.join(ctx.project, 'pins.toml')) else 'absent'}")
+        say(f"pins.toml      {'schema ' + str(SCHEMA) + ', ' + str(len(pins['check'])) + ' check(s)' if os.path.isfile(os.path.join(ctx.project, 'pins.toml')) else 'absent'}")
     except Fail as e:
         problems.append(str(e))
     pins_file = os.path.join(ctx.project, LOCAL_PINS)
