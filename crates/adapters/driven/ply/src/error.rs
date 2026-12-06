@@ -137,7 +137,7 @@ pub const DOCS: (&str, coded_diagnostic::Docs) = (
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
+    let mut samples: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(PlyError::UnregisteredOverlay {
             overlay: "env".into(),
             named: "engine".into(),
@@ -175,7 +175,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(PlyError::SourcedNeedsLeaf {
             path: "agents.batch.auth".into(),
         }),
-    ]
+    ];
+    samples.extend(crate::intake::diagnostic_samples());
+    samples
 }
 
 #[cfg(test)]

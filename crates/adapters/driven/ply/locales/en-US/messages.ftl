@@ -11,3 +11,12 @@ sourced-needs-leaf = { $path } is a mapping, which is made of several layers and
 bad-path = the path { $path } is not one at byte { $at }: { $cause }
 empty-virtual = the path { $path } has a # with no name after it at byte { $at }: a virtual segment is #name, and a key that starts with # is written quoted
 overlay-registered-later = the stack of the overlay { $overlay } names #{ $named }, registered after it (or it): a stack reads only the overlays registered before it
+not-an-override = the --config-set entry { $entry } is not <path>=<value>: it has no =
+empty-override-path = the --config-set entry { $entry } has an empty path before its =
+bad-override-path = the --config-set entry { $entry } has a path that is not one: { $cause }
+not-a-key-path = the --config-set entry { $entry } has { $segment } in its path: a flag sets a key of a mapping, and only keys are in its path
+empty-key-segment = the variable { $name } names an empty key: a name is keys joined by __, and none is empty
+ambiguous-key = the variable { $name } names a key that { $keys } all match, differing only in case: a variable's name loses its case, so it cannot tell which was meant
+not-allowed = the variable { $name } is under the config prefix and is not one the tool reads as config
+not-utf8 = the variable { $name } holds a value that is not UTF-8
+required-layer-missing = the layer { $layer } must be there and is not

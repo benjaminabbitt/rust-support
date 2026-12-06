@@ -2,6 +2,14 @@
 
 Generated from the crate's en-US catalog by `coded_diagnostic::catalog::page`: change the catalog, not this page.
 
+## ply-ambiguous-key
+
+```fluent
+the variable { $name } names a key that { $keys } all match, differing only in case: a variable's name loses its case, so it cannot tell which was meant
+```
+
+Args: `keys`, `name`.
+
 ## ply-bad-at
 
 ```fluent
@@ -9,6 +17,14 @@ the overlay { $overlay } is placed at { $at }, which has { $segment }: only keys
 ```
 
 Args: `at`, `overlay`, `segment`.
+
+## ply-bad-override-path
+
+```fluent
+the --config-set entry { $entry } has a path that is not one: { $cause }
+```
+
+Args: `cause`, `entry`.
 
 ## ply-bad-path
 
@@ -42,6 +58,22 @@ the overlay { $overlay } is registered twice
 
 Args: `overlay`.
 
+## ply-empty-key-segment
+
+```fluent
+the variable { $name } names an empty key: a name is keys joined by __, and none is empty
+```
+
+Args: `name`.
+
+## ply-empty-override-path
+
+```fluent
+the --config-set entry { $entry } has an empty path before its =
+```
+
+Args: `entry`.
+
 ## ply-empty-virtual
 
 ```fluent
@@ -50,6 +82,38 @@ the path { $path } has a # with no name after it at byte { $at }: a virtual segm
 
 Args: `at`, `path`.
 
+## ply-not-a-key-path
+
+```fluent
+the --config-set entry { $entry } has { $segment } in its path: a flag sets a key of a mapping, and only keys are in its path
+```
+
+Args: `entry`, `segment`.
+
+## ply-not-allowed
+
+```fluent
+the variable { $name } is under the config prefix and is not one the tool reads as config
+```
+
+Args: `name`.
+
+## ply-not-an-override
+
+```fluent
+the --config-set entry { $entry } is not <path>=<value>: it has no =
+```
+
+Args: `entry`.
+
+## ply-not-utf8
+
+```fluent
+the variable { $name } holds a value that is not UTF-8
+```
+
+Args: `name`.
+
 ## ply-overlay-registered-later
 
 ```fluent
@@ -57,6 +121,14 @@ the stack of the overlay { $overlay } names #{ $named }, registered after it (or
 ```
 
 Args: `named`, `overlay`.
+
+## ply-required-layer-missing
+
+```fluent
+the layer { $layer } must be there and is not
+```
+
+Args: `layer`.
 
 ## ply-sourced-needs-leaf
 

@@ -19,6 +19,9 @@
 //!   as ONE whole key (a name holding a `.` cannot split the path), and
 //!   `#engine` is the const `ENGINE` in scope, so a misspelled overlay does
 //!   not compile. A path a person types goes through [`Path::parse`].
+//! - **Intake** ([`intake`]) builds the layers every family tool has, under
+//!   standard names (`default`, `home`, `project`, `env`, `--config-set`), so
+//!   an origin names its source.
 //! - **Not owned here:** parsing, upcasting, schema validation, templates
 //!   and rendering. A `${file:..}` string passes through untouched.
 
@@ -29,6 +32,7 @@ mod builder;
 mod decode;
 mod error;
 mod graph;
+pub mod intake;
 mod path;
 mod sourced;
 mod tree;

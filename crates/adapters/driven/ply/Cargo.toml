@@ -11,12 +11,15 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 ply-macros.workspace = true
 doc-path.workspace = true
+process-env.workspace = true
 serde.workspace = true
 tidemark-files.workspace = true
 
 [dev-dependencies]
 # The tests read their layers as YAML text, as a consumer does.
 tidemark-yaml.workspace = true
+# The tests build a Windows-flavored snapshot.
+os.workspace = true
 mutants.workspace = true
 
 [build-dependencies]
