@@ -138,6 +138,12 @@ impl Path {
         &self.0
     }
 
+    /// This path and then all of `other`.
+    #[must_use]
+    pub(crate) fn joined(&self, other: &Path) -> Path {
+        Path([self.0.as_slice(), other.0.as_slice()].concat())
+    }
+
     fn with(mut self, segment: Segment) -> Path {
         self.0.push(segment);
         self

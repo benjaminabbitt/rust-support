@@ -6,11 +6,12 @@
 //! at all. Overlay results are owned nodes inside the graph's own lookup:
 //! there is no public `overlay()` and no public node id.
 
-use std::marker::PhantomData;
+use std::collections::HashMap;
 
 use serde::de::DeserializeOwned;
 use tidemark_files::Value;
 
+use crate::tree::{Cursor, Node, View, EMPTY_MAP};
 use crate::{GraphBuilder, LayersError, Path};
 
 /// Which layer a leaf came from: the index of the layer, in the order the
@@ -24,12 +25,23 @@ pub struct Origin {
 
 /// The merged layers, and the overlays registered over them. Built by
 /// [`Graph::builder`]; read by [`Graph::get`].
-pub struct Graph(PhantomData<()>);
+pub struct Graph {
+    pub(crate) layers: Vec<String>,
+    pub(crate) root: Node,
+    /// The overlay results, by the real path of the node each is at and the
+    /// overlay's name.
+    pub(crate) overlays: HashMap<(Vec<String>, String), Node>,
+}
 
 /// A node of the graph: real, or virtual. Borrowed from the graph, cheap
-/// to copy.
-#[derive(Clone, Copy)]
-pub struct NodeRef<'g>(PhantomData<&'g Graph>);
+/// to clone.
+#[derive(Clone)]
+pub struct NodeRef<'g> {
+    graph: &'g Graph,
+    view: View<'g>,
+    real: Option<Vec<String>>,
+    path: Path,
+}
 
 /// One leaf under a node: a scalar, an empty mapping, or a whole list
 /// (a list is replaced whole by a layer, so it has one origin).
@@ -46,15 +58,15 @@ pub struct Leaf<'g> {
 impl Graph {
     /// An empty builder: layers lowest first, then the overlays.
     pub fn builder() -> GraphBuilder {
-        todo!()
+        GraphBuilder::new()
     }
 
     /// The node at `path` from the root, through real and virtual
     /// segments alike. `None` where there is none: a key no layer holds,
     /// `#used` on a mapping with no `use`, an overlay that finds nothing.
     pub fn get(&self, path: &Path) -> Option<NodeRef<'_>> {
-        let _ = path;
-        todo!()
+        let cursor = Cursor::root(self).walk(self, path.segments())?;
+        Some(NodeRef::at(self, cursor, path.clone()))
     }
 
     /// The name the layer of `origin` was added under.
@@ -62,23 +74,35 @@ impl Graph {
     /// # Panics
     /// If `origin` is not one of this graph's.
     pub fn layer_name(&self, origin: Origin) -> &str {
-        let _ = origin;
-        todo!()
+        &self.layers[origin.layer]
     }
 }
 
 impl<'g> NodeRef<'g> {
+    pub(crate) fn at(graph: &'g Graph, cursor: Cursor<'g>, path: Path) -> NodeRef<'g> {
+        NodeRef {
+            graph,
+            view: cursor.view,
+            real: cursor.real,
+            path,
+        }
+    }
+
     /// The node at `relative` from this one: `graph.get(a.b)?.get(c)`
     /// and `graph.get(a.b.c)` are the same node.
     pub fn get(&self, relative: &Path) -> Option<NodeRef<'g>> {
-        let _ = relative;
-        todo!()
+        let cursor = Cursor {
+            view: self.view,
+            real: self.real.clone(),
+        }
+        .walk(self.graph, relative.segments())?;
+        Some(NodeRef::at(self.graph, cursor, self.path.joined(relative)))
     }
 
     /// The path this node was reached by from the root, virtual segments
     /// as written.
     pub fn path(&self) -> &Path {
-        todo!()
+        &self.path
     }
 
     /// This node as a `T`: a key the type does not name is ignored, as
@@ -87,14 +111,69 @@ impl<'g> NodeRef<'g> {
     /// # Errors
     /// [`LayersError::DecodeFailed`] for a node that is not a `T`.
     pub fn decode<T: DeserializeOwned>(&self) -> Result<T, LayersError> {
-        todo!()
+        let value = match self.view {
+            View::Node(node) => node.to_value(),
+            View::Value(value, _) => value.clone(),
+        };
+        tidemark_files::from_value("config-layers", value).map_err(|e| LayersError::DecodeFailed {
+            path: self.path.to_string(),
+            reason: e.to_string(),
+        })
     }
 
     /// Every leaf under this node (the node itself, when it is one), in
     /// the order the layers hold them, each with the layer it came from:
     /// what a show prints.
     pub fn leaves(&self) -> Vec<Leaf<'g>> {
-        todo!()
+        let mut out = Vec::new();
+        match self.view {
+            View::Node(node) => node_leaves(node, &Path::root(), &mut out),
+            View::Value(value, origin) => value_leaves(value, origin, &Path::root(), &mut out),
+        }
+        out
+    }
+
+    /// The highest layer any leaf under this node came from.
+    pub(crate) fn top_layer(&self) -> Origin {
+        match self.view {
+            View::Node(node) => node.top_layer(),
+            View::Value(_, origin) => origin,
+        }
+    }
+}
+
+fn node_leaves<'g>(node: &'g Node, at: &Path, out: &mut Vec<Leaf<'g>>) {
+    match node {
+        Node::Leaf { value, origin } => out.push(Leaf {
+            path: at.clone(),
+            value,
+            origin: *origin,
+        }),
+        Node::Map { entries, origin } if entries.is_empty() => out.push(Leaf {
+            path: at.clone(),
+            value: &EMPTY_MAP,
+            origin: *origin,
+        }),
+        Node::Map { entries, .. } => {
+            for (key, child) in entries {
+                node_leaves(child, &at.clone().key(key), out);
+            }
+        }
+    }
+}
+
+fn value_leaves<'g>(value: &'g Value, origin: Origin, at: &Path, out: &mut Vec<Leaf<'g>>) {
+    match value {
+        Value::Map(entries) if !entries.is_empty() => {
+            for (key, child) in entries {
+                value_leaves(child, origin, &at.clone().key(key), out);
+            }
+        }
+        other => out.push(Leaf {
+            path: at.clone(),
+            value: other,
+            origin,
+        }),
     }
 }
 

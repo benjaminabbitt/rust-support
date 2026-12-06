@@ -307,3 +307,65 @@ fn a_wildcard_is_for_placing_and_a_read_through_one_finds_nothing() {
     assert!(quoted.get(&Path::parse("\"*\".k").unwrap()).is_some());
     assert!(quoted.get(&Path::parse("\"#x\"").unwrap()).is_some());
 }
+
+#[test]
+fn a_list_item_is_read_by_its_index_with_its_lists_layer() {
+    let graph = Graph::builder()
+        .layer("low", tree("a: { list: [1, 2, 3] }\n"))
+        .layer("high", tree("a: { list: [7, 8] }\n"))
+        .build()
+        .unwrap();
+    let item = graph.get(&path!("a.list[1]")).unwrap();
+    assert_eq!(item.decode::<i64>().unwrap(), 8);
+    assert_eq!(layer_of(&graph, &item), "high");
+    assert!(graph.get(&path!("a.list[2]")).is_none());
+}
+
+#[test]
+fn an_overlay_with_no_base_is_the_nodes_own_and_one_off_its_placement_is_absent() {
+    let graph = scenario();
+    let ghost = "ghost";
+    assert!(graph.get(&path!("agents.{ghost}.#engine")).is_none());
+    let lone = Graph::builder()
+        .layer("only", tree("agents:\n  a: { engine: nowhere, k: v }\n"))
+        .overlay(ENGINE)
+        .at(path!("agents.*"))
+        .base_from_key(path!("engine"), path!("engines"))
+        .build()
+        .unwrap();
+    let name = "a";
+    let own = lone.get(&path!("agents.{name}.#engine.k")).unwrap();
+    assert_eq!(own.decode::<String>().unwrap(), "v");
+}
+
+#[test]
+fn a_stack_that_finds_nothing_is_no_node() {
+    let graph = Graph::builder()
+        .layer("only", tree("agents:\n  a: { k: v }\n"))
+        .overlay(ENV)
+        .at(path!("agents.*"))
+        .stack([path!("#used.env"), path!("nothing")])
+        .build()
+        .unwrap();
+    let name = "a";
+    assert!(graph.get(&path!("agents.{name}.#env")).is_none());
+}
+
+#[test]
+fn a_resolve_overlay_is_what_the_closure_computes_at_the_layer_of_its_node() {
+    let graph = Graph::builder()
+        .layer("low", tree("jobs:\n  a: { n: 1 }\n"))
+        .layer("high", tree("jobs:\n  a: { m: 2 }\n"))
+        .overlay(ENV)
+        .at(path!("jobs.*"))
+        .resolve(|node| {
+            let n: i64 = node.get(&path!("n"))?.decode().ok()?;
+            Some(Value::Map(vec![("double".into(), Value::Int(n * 2))]))
+        })
+        .build()
+        .unwrap();
+    let name = "a";
+    let double = graph.get(&path!("jobs.{name}.#env.double")).unwrap();
+    assert_eq!(double.decode::<i64>().unwrap(), 2);
+    assert_eq!(layer_of(&graph, &double), "high");
+}

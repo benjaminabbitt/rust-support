@@ -29,6 +29,7 @@ mod builder;
 mod error;
 mod graph;
 mod path;
+mod tree;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
@@ -37,4 +38,4 @@ pub use error::{LayersError, DOCS, EN_US};
 pub use builder::{GraphBuilder, OverlayAt, OverlayBuilder};
 pub use config_layers_macros::path;
 pub use graph::{Graph, Leaf, NodeRef, Origin};
-pub use path::{Overlay, Path, USED};
+pub use path::{Overlay, Path, Segment, USED};
