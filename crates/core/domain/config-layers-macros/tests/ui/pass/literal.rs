@@ -6,5 +6,5 @@ fn main() {
     let root = path!("");
     assert_eq!(root.to_string(), "");
     let braces = path!("a{{b}}");
-    assert_eq!(braces.to_string(), "\"a{b}\"");
+    assert_eq!(braces.to_string(), "a{b}");
 }

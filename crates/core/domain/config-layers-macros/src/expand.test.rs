@@ -1,7 +1,10 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use super::path;
+use super::{
+    path, BAD_HOLE, BAD_OVERLAY_NAME, HOLE_NOT_WHOLE_SEGMENT, RESERVED_CHARACTER,
+    TOO_FEW_ARGUMENTS, UNMATCHED_BRACE, UNUSED_ARGUMENT,
+};
 
 /// The expansion, as tokens, of `path!(input)`.
 fn expanded(input: TokenStream) -> String {
@@ -92,19 +95,28 @@ fn a_malformed_path_is_the_doc_path_error() {
 }
 
 #[test]
-fn what_is_not_a_whole_segment_or_a_name_is_refused() {
-    for input in [
-        quote!("agents.x{name}"),
-        quote!("\"a{name}\""),
-        quote!("#{name}"),
-        quote!("a.{0}"),
-        quote!("a.{name:?}"),
-        quote!("a.{}"),
-        quote!("a.b", extra),
-        quote!("a.#en-v"),
-        quote!("a.{ not an ident }"),
-        quote!(not_a_literal),
-    ] {
-        assert!(path(input.clone()).is_err(), "{input}");
+fn what_is_not_a_whole_segment_or_a_name_is_refused_with_its_message() {
+    let cases = [
+        (quote!("agents.x{name}"), HOLE_NOT_WHOLE_SEGMENT),
+        (quote!("\"a{name}\""), HOLE_NOT_WHOLE_SEGMENT),
+        (quote!("#{name}"), HOLE_NOT_WHOLE_SEGMENT),
+        (quote!("a.{0}"), BAD_HOLE),
+        (quote!("a.{name:?}"), BAD_HOLE),
+        (quote!("a.{ not an ident }"), BAD_HOLE),
+        (quote!("a.{}"), TOO_FEW_ARGUMENTS),
+        (quote!("a.b", extra), UNUSED_ARGUMENT),
+        (quote!("a.#en-v"), BAD_OVERLAY_NAME),
+        (quote!("a.{name"), UNMATCHED_BRACE),
+        (quote!("a}"), UNMATCHED_BRACE),
+        (quote!("a.\u{e000}"), RESERVED_CHARACTER),
+    ];
+    for (input, message) in cases {
+        let err = path(input.clone()).unwrap_err();
+        assert_eq!(err.to_string(), message, "{input}");
     }
+}
+
+#[test]
+fn a_literal_is_required() {
+    assert!(path(quote!(not_a_literal)).is_err());
 }

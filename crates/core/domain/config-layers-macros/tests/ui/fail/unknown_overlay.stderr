@@ -1,0 +1,14 @@
+error[E0425]: cannot find value `EVN` in this scope
+ --> tests/ui/fail/unknown_overlay.rs:7:19
+  |
+3 | const ENV: Overlay = Overlay::new("env");
+  | ----------------------------------------- similarly named constant `ENV` defined here
+...
+7 |     let _ = path!("agents.batch.#evn");
+  |                   ^^^^^^^^^^^^^^^^^^^
+  |
+help: a constant with a similar name exists
+  |
+7 -     let _ = path!("agents.batch.#evn");
+7 +     let _ = path!(ENV);
+  |

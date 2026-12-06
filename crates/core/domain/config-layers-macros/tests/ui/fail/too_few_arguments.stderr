@@ -1,0 +1,5 @@
+error: config-layers-macros-too-few-arguments: the path has more {} holes than expressions after it
+ --> tests/ui/fail/too_few_arguments.rs:5:19
+  |
+5 |     let _ = path!("agents.{}.{}", "batch");
+  |                   ^^^^^^^^^^^^^^

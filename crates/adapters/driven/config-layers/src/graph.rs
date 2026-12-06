@@ -102,3 +102,7 @@ impl<'g> NodeRef<'g> {
         todo!()
     }
 }
+
+#[cfg(test)]
+#[path = "graph.test.rs"]
+mod tests;

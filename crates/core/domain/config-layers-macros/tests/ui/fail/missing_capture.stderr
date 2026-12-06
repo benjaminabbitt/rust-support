@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `missing` in this scope
+ --> tests/ui/fail/missing_capture.rs:6:19
+  |
+6 |     let _ = path!("agents.{missing}.env");
+  |                   ^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
