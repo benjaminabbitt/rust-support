@@ -5,6 +5,10 @@
 //!   `[`, `]`, `"` and `\`; any other key is written quoted, `"a.b"`, with
 //!   `\"` for a quote and `\\` for a backslash in it. So `tool."ruff.lint"`
 //!   is two keys, `tool` and `ruff.lint`, and `""` is the empty key.
+//! - **A virtual segment** is `#name`, bare: a computed node, not a stored
+//!   one (`auth.#used`). The name ends where a bare key does and is not
+//!   empty. A key that starts with `#` is written quoted, `"#used"`, and
+//!   stays a [`Segment::Key`]; a `#` inside a bare key is part of the key.
 //! - **An index** is `[n]`, decimal digits, after a key or another index,
 //!   or first: `[1].spec` is the key `spec` of the second item of a
 //!   sequence at the root.
@@ -114,9 +118,13 @@ impl FromStr for DocPath {
     }
 }
 
-/// Whether `key` is written without quotes.
+/// The characters that end a bare key or a virtual name.
+const DELIMITERS: [char; 5] = ['.', '[', ']', '"', '\\'];
+
+/// Whether `key` is written without quotes: a leading `#` would read as a
+/// virtual segment.
 fn bare(key: &str) -> bool {
-    !key.is_empty() && !key.contains(['.', '[', ']', '"', '\\'])
+    !key.is_empty() && !key.starts_with('#') && !key.contains(DELIMITERS)
 }
 
 fn write_key(key: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -144,7 +152,12 @@ impl fmt::Display for DocPath {
                     write_key(key, f)?;
                 }
                 Segment::Index(n) => write!(f, "[{n}]")?,
-                Segment::Virtual(_) => todo!(),
+                Segment::Virtual(name) => {
+                    if i > 0 {
+                        f.write_str(".")?;
+                    }
+                    write!(f, "#{name}")?;
+                }
             }
         }
         Ok(())
@@ -197,16 +210,25 @@ impl Parser<'_> {
         if self.rest().starts_with('"') {
             return self.quoted();
         }
-        let len = self
-            .rest()
-            .find(['.', '[', ']', '"', '\\'])
-            .unwrap_or(self.rest().len());
+        let virtual_name = self.rest().starts_with('#');
+        if virtual_name {
+            self.at += 1;
+        }
+        let len = self.rest().find(DELIMITERS).unwrap_or(self.rest().len());
+        if len == 0 && virtual_name {
+            self.at -= 1;
+            return Err(self.error(|path, at| PathError::EmptyVirtual { path, at }));
+        }
         if len == 0 {
             return Err(self.error(|path, at| PathError::EmptyKey { path, at }));
         }
-        let key = self.rest()[..len].to_string();
+        let name = self.rest()[..len].to_string();
         self.at += len;
-        Ok(Segment::Key(key))
+        Ok(if virtual_name {
+            Segment::Virtual(name)
+        } else {
+            Segment::Key(name)
+        })
     }
 
     fn quoted(&mut self) -> Result<Segment, PathError> {
