@@ -121,9 +121,7 @@ pub struct EnvRules<'a> {
     /// When set, the only names past the prefix that may be config
     /// (figment's `Env::only`), compared ASCII case-insensitively and BEFORE
     /// [`EnvRules::rename`]. A variable under the prefix that is not listed
-    /// is [`IntakeError::NotAllowed`], not silently dropped: under a
-    /// prefix of the tool's own it is a typo, and figment's silence is for
-    /// a shared namespace.
+    /// is ignored, as figment ignores it: no error.
     pub only: Option<&'a [&'a str]>,
     /// Rewrites a name past the prefix, as the process gave it, into the
     /// name that is split at [`SEPARATOR`] (figment's `Env::map`).
@@ -219,6 +217,12 @@ pub fn intake(sources: Sources<'_>) -> Intaken {
     todo!()
 }
 
+/// The layers merged as the graph merges them, as one tree: what a name is
+/// matched against.
+fn merged(layers: &[(String, Value)]) -> Value {
+    todo!()
+}
+
 /// Why an entry, a variable or a layer was refused.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum IntakeError {
@@ -236,13 +240,14 @@ pub enum IntakeError {
     /// A variable that names a key which two keys of the tree below match,
     /// differing only in case: `keys` are them, sorted, joined by `, `.
     AmbiguousKey { name: String, keys: String },
-    /// A variable under the prefix whose name is not in
-    /// [`EnvRules::only`].
-    NotAllowed { name: String },
     /// A variable under the prefix whose value is not UTF-8.
     NotUtf8 { name: String },
     /// A file that must be there and is not.
     RequiredLayerMissing { layer: String },
+    /// A file layer named as another layer is, or as one of intake's own
+    /// ([`DEFAULT`], [`ENV`], [`CONFIG_SET`]): an origin would name two
+    /// sources. The later layer is not added.
+    DuplicateLayer { layer: String },
 }
 
 impl std::fmt::Display for IntakeError {
@@ -262,9 +267,9 @@ impl Diagnostic for IntakeError {
             Self::NotAKeyPath { .. } => code!("not-a-key-path"),
             Self::EmptyKeySegment { .. } => code!("empty-key-segment"),
             Self::AmbiguousKey { .. } => code!("ambiguous-key"),
-            Self::NotAllowed { .. } => code!("not-allowed"),
             Self::NotUtf8 { .. } => code!("not-utf8"),
             Self::RequiredLayerMissing { .. } => code!("required-layer-missing"),
+            Self::DuplicateLayer { .. } => code!("duplicate-layer"),
         }
     }
 
@@ -281,14 +286,16 @@ impl Diagnostic for IntakeError {
                 ("entry", entry.as_str().into()),
                 ("segment", segment.as_str().into()),
             ],
-            Self::EmptyKeySegment { name } | Self::NotAllowed { name } | Self::NotUtf8 { name } => {
+            Self::EmptyKeySegment { name } | Self::NotUtf8 { name } => {
                 vec![("name", name.as_str().into())]
             }
             Self::AmbiguousKey { name, keys } => vec![
                 ("name", name.as_str().into()),
                 ("keys", keys.as_str().into()),
             ],
-            Self::RequiredLayerMissing { layer } => vec![("layer", layer.as_str().into())],
+            Self::RequiredLayerMissing { layer } | Self::DuplicateLayer { layer } => {
+                vec![("layer", layer.as_str().into())]
+            }
         }
     }
 }
@@ -320,14 +327,14 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             name: "DEMO__AGENTS__MYCODER".into(),
             keys: "MyCoder, mycoder".into(),
         }),
-        Box::new(IntakeError::NotAllowed {
-            name: "DEMO__ROOT".into(),
-        }),
         Box::new(IntakeError::NotUtf8 {
             name: "DEMO__ROOTS".into(),
         }),
         Box::new(IntakeError::RequiredLayerMissing {
             layer: "explicit.yaml".into(),
+        }),
+        Box::new(IntakeError::DuplicateLayer {
+            layer: "project".into(),
         }),
     ]
 }

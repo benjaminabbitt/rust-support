@@ -17,6 +17,6 @@ bad-override-path = the --config-set entry { $entry } has a path that is not one
 not-a-key-path = the --config-set entry { $entry } has { $segment } in its path: a flag sets a key of a mapping, and only keys are in its path
 empty-key-segment = the variable { $name } names an empty key: a name is keys joined by __, and none is empty
 ambiguous-key = the variable { $name } names a key that { $keys } all match, differing only in case: a variable's name loses its case, so it cannot tell which was meant
-not-allowed = the variable { $name } is under the config prefix and is not one the tool reads as config
 not-utf8 = the variable { $name } holds a value that is not UTF-8
 required-layer-missing = the layer { $layer } must be there and is not
+duplicate-layer = the layer { $layer } is named as another layer is: an origin would name two sources, so it is not added

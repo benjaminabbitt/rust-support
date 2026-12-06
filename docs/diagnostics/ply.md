@@ -50,6 +50,14 @@ Args: `layer`, `path`, `reason`.
 
 Args: `path`, `reason`.
 
+## ply-duplicate-layer
+
+```fluent
+the layer { $layer } is named as another layer is: an origin would name two sources, so it is not added
+```
+
+Args: `layer`.
+
 ## ply-duplicate-overlay
 
 ```fluent
@@ -89,14 +97,6 @@ the --config-set entry { $entry } has { $segment } in its path: a flag sets a ke
 ```
 
 Args: `entry`, `segment`.
-
-## ply-not-allowed
-
-```fluent
-the variable { $name } is under the config prefix and is not one the tool reads as config
-```
-
-Args: `name`.
 
 ## ply-not-an-override
 

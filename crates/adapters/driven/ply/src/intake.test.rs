@@ -413,7 +413,7 @@ fn test_a_name_with_an_empty_key_is_an_error_and_the_rest_are_read() {
 
 // ruling 5
 #[test]
-fn test_only_the_listed_names_may_be_config_and_another_is_refused_by_name() {
+fn test_only_the_listed_names_may_be_config_and_another_is_ignored_without_an_error() {
     let only = ["roots", "homing"];
     let env = snap(&[
         ("DEMO_CONFIG__ROOTS", "a"),
@@ -429,12 +429,7 @@ fn test_only_the_listed_names_may_be_config_and_another_is_refused_by_name() {
         &Value::Null,
         &Text,
     );
-    assert_eq!(
-        read.errors,
-        [IntakeError::NotAllowed {
-            name: "DEMO_CONFIG__ROOT".into()
-        }]
-    );
+    assert_eq!(read.errors, []);
     assert_eq!(entries(&read), ["homing", "roots"]);
 }
 
@@ -652,12 +647,124 @@ fn test_a_closure_is_a_coercion_given_the_path_it_sets() {
     assert_eq!(read.value, yaml("a: { b: 'a.b:v' }\n"));
 }
 
+// ---------------------------------------------------------------- the merge below the environment
+
+#[test]
+fn test_the_lower_layers_merge_through_a_graph_decoded_as_a_value() {
+    let layers = vec![
+        (
+            "default".to_string(),
+            yaml("a: { x: 1, y: 1 }\nl: [1, 2]\nm: 1\n"),
+        ),
+        ("home".to_string(), yaml("a: { y: 2, z: 2 }\nl: [3]\n")),
+    ];
+    assert_eq!(
+        merged(&layers),
+        yaml("a: { x: 1, y: 2, z: 2 }\nl: [3]\nm: 1\n")
+    );
+    assert_eq!(merged(&[]), Value::Map(vec![]));
+}
+
+#[test]
+fn test_a_name_adopts_a_key_that_only_a_lower_file_holds() {
+    let mut c = case().project("agents:\n  Other: {}\n");
+    c.files.insert(
+        0,
+        FileLayer::optional(HOME, Some(yaml("agents:\n  MyCoder:\n    Runtime: host\n"))),
+    );
+    let (graph, errors) = c.var("AGENTS__MYCODER__RUNTIME", "container").run();
+    assert_eq!(errors, []);
+    assert_eq!(
+        at(&graph, "agents.MyCoder.Runtime"),
+        Some((text("container"), "env".into()))
+    );
+    assert_eq!(at(&graph, "agents.mycoder"), None);
+}
+
+#[test]
+fn test_two_keys_of_different_files_that_differ_only_in_case_are_ambiguous_once_merged() {
+    let mut c = case().project("agents:\n  mycoder: {}\n");
+    c.files.insert(
+        0,
+        FileLayer::optional(HOME, Some(yaml("agents:\n  MyCoder: {}\n"))),
+    );
+    let (_, errors) = c.var("AGENTS__MYCODER__RUNTIME", "x").run();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code(), "ply-ambiguous-key");
+}
+
+// ---------------------------------------------------------------- layer-name collisions
+
+#[test]
+fn test_two_files_of_one_name_are_refused_and_the_later_is_not_added() {
+    let mut c = case().project("a: first\nb: first\n");
+    c.files.push(FileLayer::optional(
+        PROJECT,
+        Some(yaml("a: second\nc: second\n")),
+    ));
+    let (graph, errors) = c.run();
+    assert_eq!(
+        errors,
+        [IntakeError::DuplicateLayer {
+            layer: "project".into()
+        }]
+    );
+    assert_eq!(value_at(&graph, "a"), Some(text("first")));
+    assert_eq!(at(&graph, "c"), None);
+}
+
+#[test]
+fn test_a_file_named_as_an_intake_layer_is_refused() {
+    for reserved in [DEFAULT, ENV, CONFIG_SET] {
+        let mut c = case();
+        c.files
+            .push(FileLayer::optional(reserved, Some(yaml("a: 1\n"))));
+        let (graph, errors) = c.var("B", "env").run();
+        assert_eq!(
+            errors,
+            [IntakeError::DuplicateLayer {
+                layer: reserved.into()
+            }],
+            "{reserved}"
+        );
+        assert_eq!(at(&graph, "a"), None, "{reserved}");
+        assert_eq!(at(&graph, "b").unwrap().1, "env", "{reserved}");
+    }
+}
+
+#[test]
+fn test_an_absent_file_does_not_take_its_name() {
+    let mut c = case();
+    c.files.push(FileLayer::optional(PROJECT, None));
+    c.files
+        .push(FileLayer::optional(PROJECT, Some(yaml("a: 1\n"))));
+    let (graph, errors) = c.run();
+    assert_eq!(errors, []);
+    assert_eq!(at(&graph, "a").unwrap().1, "project");
+}
+
+// ---------------------------------------------------------------- nothing to read
+
+#[test]
+fn test_with_nothing_to_read_the_graph_is_one_empty_mapping() {
+    let (graph, errors) = case().run();
+    assert_eq!(errors, []);
+    assert_eq!(
+        graph.get(&Path::root()).unwrap().leaves().len(),
+        1,
+        "one empty mapping"
+    );
+}
+
 // ---------------------------------------------------------------- catalog
 
 #[test]
 fn test_an_intake_error_displays_its_code_and_args() {
-    let e = IntakeError::NotAllowed {
-        name: "DEMO_CONFIG__X".into(),
+    let e = IntakeError::RequiredLayerMissing {
+        layer: "explicit.yaml".into(),
     };
-    assert_eq!(e.to_string(), "ply-not-allowed name=DEMO_CONFIG__X");
+    assert_eq!(
+        e.to_string(),
+        "ply-required-layer-missing layer=explicit.yaml"
+    );
 }
