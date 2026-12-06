@@ -55,7 +55,7 @@ pub use edit::Edit;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{FilesError, DOCS, EN_US};
-pub use files::{backup_path, load, save, Saved};
+pub use files::{backup_path, create, load, save, Created, Saved};
 pub use format::{Loader, PreservesLayout, Writer};
 pub use layout::{Changed, Layout, Opened};
 pub use mapping::{

@@ -12,6 +12,7 @@ output = the output could not be written: { $ext_err_txt }
 needs-file = the schema version is kept in { $key }, a file beside the document, and the document is a stream with no file
 read = { $path } could not be read: { $ext_err_txt }
 write = { $path } could not be written: { $ext_err_txt }
+exists = { $path } is already there: a create never replaces a file
 backup-exists = the backup { $path } is already there: it is never overwritten
 backup = the backup { $path } could not be made: { $ext_err_txt }
 changed-since-read = { $path } changed after it was read: nothing was written

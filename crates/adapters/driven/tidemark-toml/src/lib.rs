@@ -409,6 +409,10 @@ fn splice(original: &str, edits: &[Edit]) -> Option<String> {
 }
 
 impl Writer for Toml {
+    fn blank(&self) -> &'static str {
+        ""
+    }
+
     fn apply(
         &self,
         source: &Source,

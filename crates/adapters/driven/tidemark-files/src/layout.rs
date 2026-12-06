@@ -17,7 +17,7 @@ use crate::edit::{self, Edit};
 use crate::format::edit_source;
 use crate::mapping::{self, Origin, SchemaVersion, Source};
 use crate::stream::write_text;
-use crate::{to_value, FilesError, Loader, PreservesLayout, Value};
+use crate::{to_value, FilesError, Loader, PreservesLayout, Value, Writer};
 
 type ReadAs<F> = fn(&F, &Source) -> Result<Obj, FilesError>;
 type ProjectAs<F> = fn(&F, &Source) -> Result<Value, FilesError>;
@@ -264,6 +264,35 @@ impl<F: Loader> Layout<F> {
         self.opened(self.format.read(input)?.with_origin(origin), registry)
     }
 
+    /// `text`, and the mapping's other files `others`, read back (the
+    /// document's `origin` made to hold them): the version they say must be
+    /// `current`.
+    fn stamped(
+        &self,
+        text: &str,
+        origin: Option<&Origin>,
+        others: &[(PathBuf, Vec<u8>)],
+        current: Version,
+    ) -> Result<Source, FilesError> {
+        let mut written = self.format.read(&mut text.as_bytes())?;
+        if let Some(origin) = origin {
+            let mut files = origin.files().clone();
+            for (other, bytes) in others {
+                files.insert(other.clone(), Some(bytes.clone()));
+            }
+            written = written.with_origin(Origin::new(origin.path(), files));
+        }
+        let found = self.version(&written)?;
+        if found != current {
+            return Err(FilesError::StampMismatch {
+                format: self.format.name().to_string(),
+                found,
+                current,
+            });
+        }
+        Ok(written)
+    }
+
     fn opened<C: Any>(
         &self,
         source: Source,
@@ -367,22 +396,7 @@ impl<F: PreservesLayout> Layout<F> {
         } else {
             (edited.text().to_string(), Vec::new())
         };
-        let mut written = self.format.read(&mut text.as_bytes())?;
-        if let Some(origin) = source.origin() {
-            let mut files = origin.files().clone();
-            for (other, bytes) in &others {
-                files.insert(other.clone(), Some(bytes.clone()));
-            }
-            written = written.with_origin(Origin::new(origin.path(), files));
-        }
-        let found = self.version(&written)?;
-        if found != current {
-            return Err(FilesError::StampMismatch {
-                format,
-                found,
-                current,
-            });
-        }
+        let written = self.stamped(&text, source.origin(), &others, current)?;
         if text != source.text() && self.format.typed::<C>(&written)? != opened.object {
             return Err(FilesError::NotRoundTrip { format });
         }
@@ -420,6 +434,70 @@ impl<F: PreservesLayout> Layout<F> {
         } else {
             Changed::Yes
         })
+    }
+}
+
+impl<F: Writer> Layout<F> {
+    /// The whole document a create writes, and the mapping's other files:
+    /// the form's [`Writer::blank`] document edited into `object` (every key
+    /// an insert, in the object's order) and the version stamped where the
+    /// mapping keeps it, at the registry's current. `path` is the file it is
+    /// for, when there is one: a mapping that keeps the version in another
+    /// file needs it. Checked before it is returned, as a write is.
+    pub(crate) fn render_new<C>(
+        &self,
+        object: &C,
+        path: Option<&Path>,
+        registry: &Registry<C>,
+    ) -> Result<Rendered, FilesError>
+    where
+        C: Any + Serialize + DeserializeOwned + PartialEq,
+    {
+        let current = registry.current();
+        let mut blank = self.format.read(&mut self.format.blank().as_bytes())?;
+        if let Some(path) = path {
+            blank = blank.with_origin(Origin::new(path, BTreeMap::new()));
+        }
+        let new = to_value(object)?;
+        let mut edits = edit::diff(blank.tree(), &new);
+        edits.extend(self.mapping.restamp_edits(&blank, current)?);
+        let edited = edit_source(&self.format, &blank, &new, edits)?;
+        let text = self.mapping.restamp_text(edited.text(), current)?;
+        let others = self.mapping.restamp_files(&blank, current)?;
+        let written = self.stamped(&text, blank.origin(), &others, current)?;
+        if self.format.typed::<C>(&written)? != *object {
+            return Err(FilesError::NotRoundTrip {
+                format: self.format.name().to_string(),
+            });
+        }
+        Ok(Rendered { text, others })
+    }
+
+    /// Write a new document holding `object` to `output`, stamped at the
+    /// registry's current version where the mapping keeps it: the form's
+    /// blank document ([`Writer::blank`]) with each of the object's keys
+    /// inserted, so it reads back, through this layout, as `object` at the
+    /// current version and through no step. Nothing is written to `output`
+    /// unless the document is whole and reads back so; an object that
+    /// carries a version other than the current (a field of its type) does
+    /// not, and is refused. Any form with a writer creates, a regenerating
+    /// one too. The mapping's other files (a sidecar) are the path layer's:
+    /// [`create`](crate::create).
+    ///
+    /// # Errors
+    /// The writer's, [`FilesError::NotRoundTrip`], [`FilesError::StampMismatch`],
+    /// [`FilesError::NeedsFile`] for a mapping that keeps the version in
+    /// another file, and [`FilesError::Output`].
+    pub fn create<C>(
+        &self,
+        object: &C,
+        output: &mut dyn Write,
+        registry: &Registry<C>,
+    ) -> Result<(), FilesError>
+    where
+        C: Any + Serialize + DeserializeOwned + PartialEq,
+    {
+        write_text(output, &self.render_new(object, None, registry)?.text)
     }
 }
 

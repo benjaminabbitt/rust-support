@@ -307,6 +307,10 @@ fn tidy_open(container: &CstNode) {
 }
 
 impl Writer for Json {
+    fn blank(&self) -> &'static str {
+        "{}"
+    }
+
     fn apply(
         &self,
         source: &Source,

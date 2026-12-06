@@ -16,7 +16,7 @@ use tidemark::{Registry, Version};
 
 use crate::layout::Rendered;
 use crate::mapping::Origin;
-use crate::{FilesError, Layout, Loader, Opened, PreservesLayout};
+use crate::{FilesError, Layout, Loader, Opened, PreservesLayout, Writer};
 
 /// What a save did.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -215,6 +215,113 @@ where
     Ok(Saved::Replaced {
         backup,
         others: backups,
+    })
+}
+
+/// What a create made.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Created {
+    /// The mapping's other files made with the document (a sidecar), the
+    /// document itself not among them.
+    pub others: Vec<PathBuf>,
+}
+
+/// The sibling `path` is written as before it is put in place.
+fn pending_path(path: &Path) -> PathBuf {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(".creating");
+    path.with_file_name(name)
+}
+
+fn write_error(path: &Path, e: &std::io::Error) -> FilesError {
+    FilesError::Write {
+        path: path_text(path),
+        ext_err_txt: e.to_string(),
+    }
+}
+
+/// Put `bytes` at `path`, which must not be there: written and synced to a
+/// sibling first, then renamed into place only if nothing is there by then,
+/// so a reader sees all of it or none, and a file made in the meantime is
+/// never replaced. No sibling is left behind.
+fn place_new(fs: &dyn Fs, path: &Path, bytes: &[u8]) -> Result<(), FilesError> {
+    let pending = pending_path(path);
+    let taken = |e: &std::io::Error| {
+        (e.kind() == std::io::ErrorKind::AlreadyExists).then(|| FilesError::Exists {
+            path: path_text(path),
+        })
+    };
+    let written = (|| {
+        let mut file = fs.open(&pending, Open::CreateNew(Mode::PRIVATE_FILE))?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        // A sibling already there is another create under way: it is not
+        // ours to remove.
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            let _ = fs.remove_file(&pending);
+        }
+        return Err(taken(&e).unwrap_or_else(|| write_error(path, &e)));
+    }
+    let placed = fs
+        .rename_noreplace(&pending, path)
+        .and_then(|()| path.parent().map_or(Ok(()), |dir| fs.sync_dir(dir)));
+    placed.map_err(|e| {
+        let _ = fs.remove_file(&pending);
+        taken(&e).unwrap_or_else(|| write_error(path, &e))
+    })
+}
+
+/// Create the file at `path` holding `object`, which is not there yet: the
+/// whole document at the registry's current version, the version stamped
+/// where the mapping keeps it ([`Layout::create`]), and each of the mapping's
+/// other files (a sidecar) made with it. Each file is written whole to a
+/// sibling and renamed into place only if nothing is there, so a reader sees
+/// a file entire or not at all and one that is there is never replaced
+/// ([`FilesError::Exists`], the file and every other it would make
+/// checked before any is made). The document is put in place last: where it
+/// is, the create is done. The directory must exist. A failure after the
+/// first file is placed removes the files made.
+///
+/// # Errors
+/// [`Layout::create`]'s, [`FilesError::Exists`] and [`FilesError::Write`];
+/// on any of them nothing is left.
+pub fn create<F, C>(
+    fs: &dyn Fs,
+    path: &Path,
+    layout: &Layout<F>,
+    object: &C,
+    registry: &Registry<C>,
+) -> Result<Created, FilesError>
+where
+    F: Writer,
+    C: Any + Serialize + DeserializeOwned + PartialEq,
+{
+    let Rendered { text, others } = layout.render_new(object, Some(path), registry)?;
+    let mut files = others;
+    files.push((path.to_path_buf(), text.into_bytes()));
+    for (file, _) in &files {
+        if fs.exists(file).map_err(|e| read_error(file, e))? {
+            return Err(FilesError::Exists {
+                path: path_text(file),
+            });
+        }
+    }
+    let mut placed: Vec<&Path> = Vec::new();
+    for (file, bytes) in &files {
+        if let Err(e) = place_new(fs, file, bytes) {
+            for made in placed {
+                let _ = fs.remove_file(made);
+            }
+            return Err(e);
+        }
+        placed.push(file);
+    }
+    files.pop();
+    Ok(Created {
+        others: files.into_iter().map(|(file, _)| file).collect(),
     })
 }
 

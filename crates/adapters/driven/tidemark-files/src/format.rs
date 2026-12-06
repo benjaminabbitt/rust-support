@@ -53,6 +53,7 @@
 //!         -> Result<T, FilesError> { unimplemented!() }
 //! }
 //! impl Writer for Regenerate {
+//!     fn blank(&self) -> &'static str { "" }
 //!     fn apply(&self, _: &Source, _: &[Edit], _: &mut dyn Write) -> Result<(), FilesError> {
 //!         Ok(())
 //!     }
@@ -96,6 +97,13 @@ pub trait Loader {
 
 /// The optional half: edits made to what was read.
 pub trait Writer: Loader {
+    /// The text of a document that holds no key yet: what a create edits.
+    /// A form says it because only it knows: strict JSON has no empty
+    /// text (`{}` is its least), where TOML and YAML read none as an
+    /// empty mapping. Read through [`Loader::read`], it is a mapping with
+    /// no entry.
+    fn blank(&self) -> &'static str;
+
     /// `source` with `edits` made, in order, written to `output`: the
     /// form's own syntax tree edited, for a lossless form, every byte no
     /// edit names kept.

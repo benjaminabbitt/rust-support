@@ -62,6 +62,10 @@ impl Loader for Json {
 }
 
 impl Writer for Json {
+    fn blank(&self) -> &'static str {
+        "{}"
+    }
+
     fn apply(
         &self,
         source: &Source,

@@ -18,7 +18,7 @@ fn every_variant_has_its_own_code() {
         .collect();
     codes.sort();
     codes.dedup();
-    assert_eq!(codes.len(), 21);
+    assert_eq!(codes.len(), 22);
 }
 
 #[test]

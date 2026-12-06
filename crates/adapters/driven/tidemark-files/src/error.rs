@@ -37,6 +37,8 @@ pub enum FilesError {
     Read { path: String, ext_err_txt: String },
     /// The file could not be replaced.
     Write { path: String, ext_err_txt: String },
+    /// The file `path` is already there: a create never replaces one.
+    Exists { path: String },
     /// A backup is already there: one is never overwritten.
     BackupExists { path: String },
     /// The backup could not be made; the file was not touched.
@@ -104,6 +106,7 @@ impl Diagnostic for FilesError {
             Self::NeedsFile { .. } => code!("needs-file"),
             Self::Read { .. } => code!("read"),
             Self::Write { .. } => code!("write"),
+            Self::Exists { .. } => code!("exists"),
             Self::BackupExists { .. } => code!("backup-exists"),
             Self::Backup { .. } => code!("backup"),
             Self::ChangedSinceRead { .. } => code!("changed-since-read"),
@@ -150,7 +153,9 @@ impl Diagnostic for FilesError {
             | Self::Backup { path, ext_err_txt } => {
                 vec![("path", s(path)), ("ext_err_txt", s(ext_err_txt))]
             }
-            Self::BackupExists { path } | Self::ChangedSinceRead { path } => {
+            Self::Exists { path }
+            | Self::BackupExists { path }
+            | Self::ChangedSinceRead { path } => {
                 vec![("path", s(path))]
             }
             Self::Migrate { path, cause } => {
@@ -232,6 +237,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             path: s("/a/b"),
             ext_err_txt: s("Permission denied (os error 13)"),
         }),
+        Box::new(FilesError::Exists { path: s("/a/b") }),
         Box::new(FilesError::BackupExists {
             path: s("/a/b.pre-1"),
         }),

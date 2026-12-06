@@ -296,3 +296,130 @@ fn a_file_edited_as_it_is_reads_and_writes_without_a_stamp() {
         r#"{"version":"1.0.1","settings":{"port":80},"other":[1,2]}"#
     )));
 }
+
+fn created(layout: &Layout<Json>, registry: &Registry<ConfigV3>, object: &ConfigV3) -> String {
+    let mut out = Vec::new();
+    layout.create(object, &mut out, registry).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+fn current_config() -> ConfigV3 {
+    ConfigV3 {
+        tidemark: 3,
+        c: 5,
+        server: Server { port: 80 },
+        tags: vec!["x".into()],
+    }
+}
+
+const CREATED: &str = "{\n  \"tidemark\": 3,\n  \"c\": 5,\n  \"server\": {\n    \"port\": 80\n  },\n  \"tags\": [\n    \"x\"\n  ]\n}\n";
+
+#[test]
+fn a_created_document_is_the_object_stamped_and_reads_back_current() {
+    let (layout, registry) = (layout(Json), registry());
+    let text = created(&layout, &registry, &current_config());
+    assert_eq!(text, CREATED);
+    let opened = layout.read(&mut text.as_bytes(), &registry).unwrap();
+    assert_eq!(opened.from(), 3);
+    assert!(!opened.migrated());
+    assert_eq!(opened.object, current_config());
+}
+
+#[test]
+fn an_object_that_carries_another_version_than_the_current_is_refused_unwritten() {
+    let mut object = current_config();
+    object.tidemark = 1;
+    let mut out = Vec::new();
+    assert_eq!(
+        layout(Json).create(&object, &mut out, &registry()),
+        Err(FilesError::NotRoundTrip {
+            format: "json".into()
+        })
+    );
+    assert!(out.is_empty());
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct Doc {
+    a: i64,
+}
+
+fn doc_registry(version: u32) -> Registry<Doc> {
+    Registry::<Doc>::builder(version, version).build().unwrap()
+}
+
+#[test]
+fn a_comment_stamp_is_put_where_the_mapping_keeps_it() {
+    let layout = Layout::new(Json).version_at(marker()).at::<Doc>(7);
+    let mut out = Vec::new();
+    layout
+        .create(&Doc { a: 2 }, &mut out, &doc_registry(7))
+        .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(text, "# tidemark: 7\n{\n  \"a\": 2\n}\n");
+    let opened = layout.read(&mut text.as_bytes(), &doc_registry(7)).unwrap();
+    assert_eq!(opened.from(), 7);
+    assert_eq!(opened.object, Doc { a: 2 });
+}
+
+#[test]
+fn a_stamp_under_a_table_the_object_lacks_is_made_with_it() {
+    let at = crate::mapping::Path::new(crate::DocPath::parse("meta.schema").unwrap());
+    let layout = Layout::new(Json).version_at(at).at::<Doc>(4);
+    let mut out = Vec::new();
+    layout
+        .create(&Doc { a: 2 }, &mut out, &doc_registry(4))
+        .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(
+        text,
+        "{\n  \"a\": 2,\n  \"meta\": {\n    \"schema\": 4\n  }\n}\n"
+    );
+    assert_eq!(layout.detect(&mut text.as_bytes()), Ok(4));
+}
+
+#[test]
+fn a_file_with_no_version_is_created_as_it_is() {
+    let (layout, registry) = Layout::unversioned::<Package>(Json);
+    let object = Package {
+        version: "1.0.0".into(),
+        settings: crate::form_check::Settings { port: 80 },
+        notes: None,
+    };
+    let mut out = Vec::new();
+    layout.create(&object, &mut out, &registry).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(
+        text,
+        "{\n  \"version\": \"1.0.0\",\n  \"settings\": {\n    \"port\": 80\n  }\n}\n"
+    );
+    assert_eq!(
+        layout.read(&mut text.as_bytes(), &registry).unwrap().object,
+        object
+    );
+}
+
+#[test]
+fn a_version_kept_in_another_file_needs_a_file_to_create() {
+    let layout = Layout::new(Json)
+        .version_at(Sidecar::new("p.version"))
+        .at::<Doc>(2);
+    let mut out = Vec::new();
+    assert_eq!(
+        layout.create(&Doc { a: 1 }, &mut out, &doc_registry(2)),
+        Err(FilesError::NeedsFile {
+            key: "p.version".into()
+        })
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn a_stream_that_fails_is_an_output_error() {
+    assert_eq!(
+        layout(Json).create(&current_config(), &mut Full, &registry()),
+        Err(FilesError::Output {
+            ext_err_txt: "disk full".into()
+        })
+    );
+}

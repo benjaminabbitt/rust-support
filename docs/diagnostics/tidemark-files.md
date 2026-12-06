@@ -58,6 +58,14 @@ an object does not serialize: { $ext_err_txt }
 
 Args: `ext_err_txt`.
 
+## tidemark-files-exists
+
+```fluent
+{ $path } is already there: a create never replaces a file
+```
+
+Args: `path`.
+
 ## tidemark-files-input
 
 ```fluent

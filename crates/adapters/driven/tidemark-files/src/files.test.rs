@@ -4,7 +4,7 @@ use file_system::{Fs, Perms};
 use serde::{Deserialize, Serialize};
 use tidemark::{MigrateError, Registry, UNSTAMPED};
 
-use super::{backup_path, load, save, Saved};
+use super::{backup_path, create, load, save, Created, Saved};
 use crate::form_check::{
     layout, loads_and_migrates_in_memory, put, read, registry, temp_fs as fs,
     writes_back_with_a_backup_first, ConfigV1, ConfigV2, ConfigV3, Server,
@@ -659,4 +659,153 @@ fn a_file_that_does_not_open_says_why() {
         load(&fs, Path::new("/p.json"), &layout, &registry),
         Err(FilesError::Parse { .. })
     ));
+}
+
+const MADE_JSON: &str = "{\n  \"tidemark\": 3,\n  \"c\": 5,\n  \"server\": {\n    \"port\": 80\n  },\n  \"tags\": [\n    \"x\"\n  ]\n}\n";
+
+fn made() -> ConfigV3 {
+    ConfigV3 {
+        tidemark: 3,
+        c: 5,
+        server: Server { port: 80 },
+        tags: vec!["x".into()],
+    }
+}
+
+fn names(fs: &dyn Fs, dir: &str) -> Vec<String> {
+    fs.read_dir(Path::new(dir))
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_file_that_is_not_there_is_created_and_loads_back_current() {
+    let fs = fs();
+    let layout = layout(Json);
+    assert_eq!(
+        create(&fs, Path::new("/c.json"), &layout, &made(), &registry()),
+        Ok(Created { others: Vec::new() })
+    );
+    assert_eq!(read(&fs, "/c.json"), MADE_JSON);
+    let loaded = load(&fs, Path::new("/c.json"), &layout, &registry()).unwrap();
+    assert!(!loaded.migrated());
+    assert_eq!(loaded.from(), 3);
+    assert_eq!(loaded.object, made());
+    assert_eq!(names(&fs, "/"), ["c.json"]);
+}
+
+#[test]
+fn a_file_that_is_there_is_never_replaced() {
+    let fs = fs();
+    put(&fs, "/c.json", "precious");
+    assert_eq!(
+        create(
+            &fs,
+            Path::new("/c.json"),
+            &layout(Json),
+            &made(),
+            &registry()
+        ),
+        Err(FilesError::Exists {
+            path: "/c.json".into()
+        })
+    );
+    assert_eq!(read(&fs, "/c.json"), "precious");
+    assert_eq!(names(&fs, "/"), ["c.json"]);
+}
+
+fn sidecar_layout() -> Layout<Json> {
+    Layout::new(Json)
+        .version_at(Sidecar::new("p.version"))
+        .at::<Plain>(1)
+        .at::<PlainV2>(2)
+}
+
+#[test]
+fn the_mappings_other_files_are_created_with_the_document() {
+    let fs = fs();
+    fs.create_dir_all(Path::new("/d"), os::Mode::DIR).unwrap();
+    assert_eq!(
+        create(
+            &fs,
+            Path::new("/d/p.json"),
+            &sidecar_layout(),
+            &PlainV2 { b: 3 },
+            &plain_registry()
+        ),
+        Ok(Created {
+            others: vec![PathBuf::from("/d/p.version")]
+        })
+    );
+    assert_eq!(read(&fs, "/d/p.version"), "2\n");
+    assert_eq!(read(&fs, "/d/p.json"), "{\n  \"b\": 3\n}\n");
+    assert_eq!(names(&fs, "/d"), ["p.json", "p.version"]);
+    let loaded = load(
+        &fs,
+        Path::new("/d/p.json"),
+        &sidecar_layout(),
+        &plain_registry(),
+    )
+    .unwrap();
+    assert_eq!((loaded.from(), loaded.object), (2, PlainV2 { b: 3 }));
+}
+
+#[test]
+fn a_other_file_that_is_there_refuses_the_create_and_nothing_is_made() {
+    let fs = fs();
+    fs.create_dir_all(Path::new("/d"), os::Mode::DIR).unwrap();
+    put(&fs, "/d/p.version", "1\n");
+    assert_eq!(
+        create(
+            &fs,
+            Path::new("/d/p.json"),
+            &sidecar_layout(),
+            &PlainV2 { b: 3 },
+            &plain_registry()
+        ),
+        Err(FilesError::Exists {
+            path: "/d/p.version".into()
+        })
+    );
+    assert_eq!(names(&fs, "/d"), ["p.version"]);
+    assert_eq!(read(&fs, "/d/p.version"), "1\n");
+}
+
+#[test]
+fn a_directory_that_is_not_there_is_a_write_error_and_leaves_nothing() {
+    let fs = fs();
+    let result = create(
+        &fs,
+        Path::new("/nowhere/c.json"),
+        &layout(Json),
+        &made(),
+        &registry(),
+    );
+    assert!(
+        matches!(&result, Err(FilesError::Write { path, .. }) if path == "/nowhere/c.json"),
+        "{result:?}"
+    );
+    assert_eq!(names(&fs, "/"), Vec::<String>::new());
+}
+
+#[test]
+fn an_object_that_does_not_read_back_makes_no_file() {
+    let fs = fs();
+    let mut object = made();
+    object.tidemark = 1;
+    assert_eq!(
+        create(
+            &fs,
+            Path::new("/c.json"),
+            &layout(Json),
+            &object,
+            &registry()
+        ),
+        Err(FilesError::NotRoundTrip {
+            format: "json".into()
+        })
+    );
+    assert_eq!(names(&fs, "/"), Vec::<String>::new());
 }

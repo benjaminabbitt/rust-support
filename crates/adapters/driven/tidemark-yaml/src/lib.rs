@@ -434,6 +434,10 @@ fn remove(parent: &Holder, last: &Segment, edit: &Edit) -> Result<(), FilesError
 }
 
 impl Writer for Yaml {
+    fn blank(&self) -> &'static str {
+        ""
+    }
+
     fn apply(
         &self,
         source: &Source,
