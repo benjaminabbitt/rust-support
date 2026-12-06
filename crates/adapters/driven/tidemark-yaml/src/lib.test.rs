@@ -745,3 +745,44 @@ fn yaml_creates_a_file_with_no_stamp() {
         "version: \"1.0.0\"\nsettings:\n  port: 80\n",
     );
 }
+
+/// What a layered configuration reads: keys nobody's type names, nested at
+/// every depth, and a key that starts with `#`.
+const UNMODELLED: &str = "engines:\n  claude:\n    env: { CLAUDE_CONFIG_DIR: /home/me/.claude }\n    auth:\n      use: subscription\n      subscription: { env: { TOKEN: \"${file:~/.secrets/t}\" } }\n      made-up-block: { deep: { deeper: [1, two, { three: 3 }] } }\nagents:\n  batch: { engine: claude, \"#odd\": kept }\n";
+
+#[test]
+fn the_tree_read_keeps_every_key_including_those_no_type_names() {
+    use tidemark_files::Loader;
+    #[derive(Deserialize)]
+    struct OnlyEngines {
+        engines: Value,
+    }
+    let source = Yaml::default().read(&mut UNMODELLED.as_bytes()).unwrap();
+    let tree = source.tree();
+    let at = |p: &str| tree.get(&DocPath::parse(p).unwrap()).cloned();
+    assert_eq!(
+        at("engines.claude.auth.made-up-block.deep.deeper"),
+        Some(Value::Seq(vec![
+            Value::Int(1),
+            Value::Str("two".into()),
+            Value::Map(vec![("three".into(), Value::Int(3))]),
+        ]))
+    );
+    assert_eq!(
+        at("engines.claude.auth.subscription.env.TOKEN"),
+        Some(Value::Str("${file:~/.secrets/t}".into()))
+    );
+    assert_eq!(at("agents.batch.\"#odd\""), Some(Value::Str("kept".into())));
+    let keys = |v: &Value| match v {
+        Value::Map(entries) => entries.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+        other => panic!("not a mapping: {other:?}"),
+    };
+    assert_eq!(
+        keys(&at("engines.claude.auth").unwrap()),
+        ["use", "subscription", "made-up-block"]
+    );
+    // A type that models one key does not shrink the tree the loader holds.
+    let typed: OnlyEngines = Yaml::default().typed(&source).unwrap();
+    assert_eq!(&typed.engines, tree.entry("engines").unwrap());
+    assert!(tree.entry("agents").is_some());
+}
