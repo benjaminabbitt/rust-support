@@ -30,6 +30,13 @@
 //!   application's own part under `ext`), [`Fingerprint`], [`Style`] (colour
 //!   and level symbols for a terminal) and [`write_entry`]: one entry in one
 //!   write, flushed. [`Catalog::line`] makes a line of a diagnostic.
+//! - [`Envelope`]: the one document a command prints under a structured
+//!   format, `{tidemark, source, type, value, notes, error}`. `tidemark`
+//!   versions the envelope's shape and `type` names the value's schema
+//!   ([`Typed`]). [`Envelope::answer`] carries a value,
+//!   [`Envelope::answer_failed`] a value and the error together, and
+//!   [`Envelope::failure`] an error with no value ([`NoValue`]). A preview is
+//!   an answer with an INFO note `<prog>-previewed`.
 //! - [`text`]: display-width columns and headlines.
 //! - `english` (behind the `test-support` feature): a diagnostic's en-US
 //!   message from catalogs, for the tests that hold its English to an

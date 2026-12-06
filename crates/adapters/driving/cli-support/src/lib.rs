@@ -6,8 +6,10 @@
 //! A diagnostic is said through a [`Voice`]: `say(Said::Notice | Error |
 //! Failure | Usage, err)`. Under text it writes the words on the error
 //! stream; under a structured format it collects the line into the one
-//! document the command prints on standard output ([`Voice::answer`],
-//! [`Voice::close`]). A program adds [`EN_US`] to the sources of
+//! document the command prints on standard output: [`Voice::answer`] (the
+//! value), [`Voice::answer_failed`] (an answer that is also a failure: one
+//! document with both the value and the error) and [`Voice::close`] (a
+//! failure, or the notes alone). A program adds [`EN_US`] to the sources of
 //! its catalog, for the usage error's message.
 //!
 //! It is a presentation crate: domain-free, and linking no use case. What an
