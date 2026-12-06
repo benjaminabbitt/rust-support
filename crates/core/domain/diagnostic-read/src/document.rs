@@ -20,8 +20,9 @@ pub(crate) struct Wire {
 }
 
 /// What one invocation said: the program, the schema name of its value
-/// (`None` of a failure), the value as JSON (`null` of a failure), and each
-/// note and the error read as a diagnostic line is.
+/// (`None` when the command could not answer), the value as JSON (`null` when
+/// it could not answer; an answer that also failed carries both its value and
+/// its error), and each note and the error read as a diagnostic line is.
 #[derive(Debug, PartialEq)]
 pub struct Document {
     pub source: String,
