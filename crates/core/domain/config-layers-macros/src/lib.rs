@@ -38,3 +38,7 @@ pub fn path(input: TokenStream) -> TokenStream {
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
+
+#[cfg(test)]
+#[path = "compile.test.rs"]
+mod compile;

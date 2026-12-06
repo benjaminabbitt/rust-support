@@ -1,0 +1,5 @@
+error: doc-path-empty-key path=agents..env at=7
+ --> tests/ui/fail/malformed.rs:4:19
+  |
+4 |     let _ = path!("agents..env");
+  |                   ^^^^^^^^^^^^^
