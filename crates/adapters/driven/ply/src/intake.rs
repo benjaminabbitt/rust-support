@@ -42,14 +42,11 @@
 //!   `_` of a name is a separator, trust rules (they are a [`LayerFilter`]
 //!   the caller supplies), and any file I/O.
 
-// Phase 1: signatures only, bodies are `todo!()`.
-#![allow(unused_variables, dead_code, clippy::todo)]
-
 use coded_diagnostic::{code, Arg, Diagnostic};
 use process_env::EnvSnapshot;
 use tidemark_files::Value;
 
-use crate::{GraphBuilder, PlyError};
+use crate::{Graph, GraphBuilder, Path, PlyError, Segment};
 
 /// The layer of the tool's own defaults: the bottom of the graph (config-rs's
 /// `set_default`, figment's `Serialized::defaults`).
@@ -83,8 +80,8 @@ impl<F: Fn(&[String], &str) -> Value> Coerce for F {
 pub struct Text;
 
 impl Coerce for Text {
-    fn coerce(&self, path: &[String], raw: &str) -> Value {
-        todo!()
+    fn coerce(&self, _path: &[String], raw: &str) -> Value {
+        Value::Str(raw.to_string())
     }
 }
 
@@ -102,13 +99,28 @@ impl Lists {
     /// `keys` (`roots`, `engines.claude.args`) are lists whose items are
     /// separated by `separator`.
     pub fn new<S: AsRef<str>>(separator: &str, keys: impl IntoIterator<Item = S>) -> Lists {
-        todo!()
+        Lists {
+            separator: separator.to_string(),
+            keys: keys
+                .into_iter()
+                .map(|key| key.as_ref().to_ascii_lowercase())
+                .collect(),
+        }
     }
 }
 
 impl Coerce for Lists {
     fn coerce(&self, path: &[String], raw: &str) -> Value {
-        todo!()
+        let dotted = path.join(".").to_ascii_lowercase();
+        if self.keys.contains(&dotted) {
+            Value::Seq(
+                raw.split(self.separator.as_str())
+                    .map(|item| Value::Str(item.trim().to_string()))
+                    .collect(),
+            )
+        } else {
+            Value::Str(raw.to_string())
+        }
     }
 }
 
@@ -146,7 +158,121 @@ pub fn env_layer(
     below: &Value,
     coerce: &dyn Coerce,
 ) -> Read {
-    todo!()
+    let flavor = env.flavor();
+    // (the name as given, the name past the prefix, the value)
+    let mut found: Vec<(&str, &str, &str)> = Vec::new();
+    let mut errors = Vec::new();
+    for (name, value) in env.vars() {
+        // A name that is not UTF-8 is no config (config-rs skips it too).
+        let Some(name) = name.to_str() else { continue };
+        if !flavor.env_has_prefix(name, rules.prefix) {
+            continue;
+        }
+        let Some(past) = name.get(rules.prefix.len()..).filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        if value.is_empty() {
+            continue;
+        }
+        if rules
+            .only
+            .is_some_and(|only| !only.iter().any(|o| o.eq_ignore_ascii_case(past)))
+        {
+            continue;
+        }
+        match value.to_str() {
+            Some(value) => found.push((name, past, value)),
+            None => errors.push(IntakeError::NotUtf8 {
+                name: name.to_string(),
+            }),
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(b.0));
+    let mut layer = Value::Map(Vec::new());
+    for (name, past, raw) in found {
+        let renamed = rules.rename.map_or_else(|| past.to_string(), |f| f(past));
+        let words: Vec<String> = renamed.split(SEPARATOR).map(str::to_lowercase).collect();
+        if words.iter().any(String::is_empty) {
+            errors.push(IntakeError::EmptyKeySegment {
+                name: name.to_string(),
+            });
+            continue;
+        }
+        match adopt(below, &words) {
+            Ok(path) => {
+                let value = coerce.coerce(&path, raw);
+                set_at(&mut layer, &path, value);
+            }
+            Err(keys) => errors.push(IntakeError::AmbiguousKey {
+                name: name.to_string(),
+                keys,
+            }),
+        }
+    }
+    Read {
+        value: layer,
+        errors,
+    }
+}
+
+/// `words` as the path they name below: each key that a key of the tree
+/// matches ignoring case is that key as the tree spells it, the rest are
+/// as given. `Err` names the keys of a level that two matched.
+fn adopt(below: &Value, words: &[String]) -> Result<Vec<String>, String> {
+    let mut path = Vec::new();
+    let mut level = Some(below);
+    for word in words {
+        let hits: Vec<&(String, Value)> = match level {
+            Some(Value::Map(entries)) => entries
+                .iter()
+                .filter(|(key, _)| key.to_lowercase() == *word)
+                .collect(),
+            _ => Vec::new(),
+        };
+        match hits.as_slice() {
+            [] => {
+                path.push(word.clone());
+                level = None;
+            }
+            [(key, value)] => {
+                path.push(key.clone());
+                level = Some(value);
+            }
+            _ => {
+                let mut keys: Vec<&str> = hits.iter().map(|(k, _)| k.as_str()).collect();
+                keys.sort_unstable();
+                return Err(keys.join(", "));
+            }
+        }
+    }
+    Ok(path)
+}
+
+/// `value` set at `path` of the mapping `root`, the mappings on the way
+/// created (one that is not a mapping is replaced by one).
+fn set_at(root: &mut Value, path: &[String], value: Value) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    let Value::Map(entries) = root else {
+        return;
+    };
+    let at = match entries.iter().position(|(k, _)| k == first) {
+        Some(at) => at,
+        None => {
+            entries.push((first.clone(), Value::Null));
+            entries.len() - 1
+        }
+    };
+    let child = &mut entries[at].1;
+    if rest.is_empty() {
+        *child = value;
+        return;
+    }
+    if !matches!(child, Value::Map(_)) {
+        *child = Value::Map(Vec::new());
+    }
+    set_at(child, rest, value);
 }
 
 /// The `--config-set` layer: each `path=value` entry set at its path. An
@@ -154,7 +280,68 @@ pub fn env_layer(
 /// a segment that is not a key, is an error naming it; the rest are read.
 /// The entries are sorted by path; a repeated path keeps its last value.
 pub fn overrides_layer(entries: &[String], coerce: &dyn Coerce) -> Read {
-    todo!()
+    let mut errors = Vec::new();
+    // (path as typed, its keys, the value text), a repeat replacing.
+    let mut set: Vec<(&str, Vec<String>, &str)> = Vec::new();
+    for entry in entries {
+        let Some((typed, raw)) = entry.split_once('=') else {
+            errors.push(IntakeError::NotAnOverride {
+                entry: entry.clone(),
+            });
+            continue;
+        };
+        if typed.is_empty() {
+            errors.push(IntakeError::EmptyOverridePath {
+                entry: entry.clone(),
+            });
+            continue;
+        }
+        let path = match Path::parse(typed) {
+            Ok(path) => path,
+            Err(cause) => {
+                errors.push(IntakeError::BadOverridePath {
+                    entry: entry.clone(),
+                    cause,
+                });
+                continue;
+            }
+        };
+        let keys: Option<Vec<String>> = path
+            .segments()
+            .iter()
+            .map(|segment| match segment {
+                Segment::Key(key) => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        let Some(keys) = keys else {
+            let segment = path
+                .segments()
+                .iter()
+                .find(|s| !matches!(s, Segment::Key(_)))
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            errors.push(IntakeError::NotAKeyPath {
+                entry: entry.clone(),
+                segment,
+            });
+            continue;
+        };
+        match set.iter_mut().find(|(t, _, _)| *t == typed) {
+            Some(existing) => existing.2 = raw,
+            None => set.push((typed, keys, raw)),
+        }
+    }
+    set.sort_by(|a, b| a.0.cmp(b.0));
+    let mut layer = Value::Map(Vec::new());
+    for (_, keys, raw) in set {
+        let value = coerce.coerce(&keys, raw);
+        set_at(&mut layer, &keys, value);
+    }
+    Read {
+        value: layer,
+        errors,
+    }
 }
 
 /// A file layer the caller read: `tree` is `None` when there was no file.
@@ -172,12 +359,20 @@ pub struct FileLayer {
 impl FileLayer {
     /// A file that may be absent: the home's and the project's.
     pub fn optional(name: impl Into<String>, tree: Option<Value>) -> FileLayer {
-        todo!()
+        FileLayer {
+            name: name.into(),
+            tree,
+            required: false,
+        }
     }
 
     /// A file that must be there: one named explicitly.
     pub fn required(name: impl Into<String>, tree: Option<Value>) -> FileLayer {
-        todo!()
+        FileLayer {
+            name: name.into(),
+            tree,
+            required: true,
+        }
     }
 }
 
@@ -213,14 +408,97 @@ pub struct Intaken {
 /// The graph's layers in precedence order: defaults, the files (each through
 /// the filter), the environment (matched against the merged layers below it),
 /// the flags.
+///
+/// ```
+/// use ply::intake::{intake, EnvRules, FileLayer, Sources, Text, HOME};
+/// use ply::path;
+/// use process_env::EnvSnapshot;
+/// use tidemark_files::Value;
+///
+/// let home = Value::Map(vec![("name".into(), Value::Str("home".into()))]);
+/// let env = EnvSnapshot::of([("DEMO_CONFIG__NAME", "from env")]);
+/// let sets = ["name=from flag".to_string()];
+/// let taken = intake(Sources {
+///     defaults: None,
+///     files: vec![FileLayer::optional(HOME, Some(home)), FileLayer::optional("project", None)],
+///     env: &env,
+///     env_rules: EnvRules { prefix: "DEMO_CONFIG__", only: None, rename: None },
+///     config_set: &sets,
+///     coerce: &Text,
+///     filter: &mut |_layer, _tree| {},
+/// });
+/// assert!(taken.errors.is_empty());
+/// let graph = taken.builder.build().unwrap();
+/// let leaf = graph.get(&path!("name")).unwrap().leaves().remove(0);
+/// // the flag wins, and the origin names it
+/// assert_eq!(graph.layer_name(leaf.origin), "--config-set");
+/// ```
 pub fn intake(sources: Sources<'_>) -> Intaken {
-    todo!()
+    let Sources {
+        defaults,
+        files,
+        env,
+        env_rules,
+        config_set,
+        coerce,
+        filter,
+    } = sources;
+    let mut errors = Vec::new();
+    let mut layers: Vec<(String, Value)> = Vec::new();
+    if let Some(defaults) = defaults {
+        layers.push((DEFAULT.to_string(), defaults));
+    }
+    for file in files {
+        let Some(mut tree) = file.tree else {
+            if file.required {
+                errors.push(IntakeError::RequiredLayerMissing { layer: file.name });
+            }
+            continue;
+        };
+        let taken = [DEFAULT, ENV, CONFIG_SET].contains(&file.name.as_str())
+            || layers.iter().any(|(name, _)| *name == file.name);
+        if taken {
+            errors.push(IntakeError::DuplicateLayer { layer: file.name });
+            continue;
+        }
+        filter(&file.name, &mut tree);
+        layers.push((file.name, tree));
+    }
+    let below = merged(&layers);
+    let from_env = env_layer(env, &env_rules, &below, coerce);
+    let from_flags = overrides_layer(config_set, coerce);
+    errors.extend(from_env.errors);
+    errors.extend(from_flags.errors);
+    for (name, read) in [(ENV, from_env.value), (CONFIG_SET, from_flags.value)] {
+        if matches!(&read, Value::Map(entries) if !entries.is_empty()) {
+            layers.push((name.to_string(), read));
+        }
+    }
+    let builder = layers
+        .into_iter()
+        .fold(Graph::builder(), |builder, (name, tree)| {
+            builder.layer(name, tree)
+        });
+    Intaken { builder, errors }
 }
 
 /// The layers merged as the graph merges them, as one tree: what a name is
 /// matched against.
 fn merged(layers: &[(String, Value)]) -> Value {
-    todo!()
+    let none = || Value::Map(Vec::new());
+    let graph = layers
+        .iter()
+        .fold(Graph::builder(), |builder, (name, tree)| {
+            builder.layer(name.clone(), tree.clone())
+        })
+        .build();
+    // A graph of layers alone, with no overlay, cannot be refused, and its
+    // root decodes as a `Value`: either failing leaves nothing below.
+    let Ok(graph) = graph else { return none() };
+    graph
+        .get(&Path::root())
+        .and_then(|root| root.decode::<Value>().ok())
+        .unwrap_or_else(none)
 }
 
 /// Why an entry, a variable or a layer was refused.

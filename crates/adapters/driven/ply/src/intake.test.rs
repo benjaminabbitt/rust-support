@@ -743,6 +743,35 @@ fn test_an_absent_file_does_not_take_its_name() {
     assert_eq!(at(&graph, "a").unwrap().1, "project");
 }
 
+// The doc example of `intake`, which the gate's runner does not run as a
+// doctest.
+#[test]
+fn test_the_doc_example_of_intake_reads_as_it_says() {
+    let home = Value::Map(vec![("name".into(), text("home"))]);
+    let env = EnvSnapshot::of([("DEMO_CONFIG__NAME", "from env")]);
+    let sets = ["name=from flag".to_string()];
+    let taken = intake(Sources {
+        defaults: None,
+        files: vec![
+            FileLayer::optional(HOME, Some(home)),
+            FileLayer::optional("project", None),
+        ],
+        env: &env,
+        env_rules: EnvRules {
+            prefix: "DEMO_CONFIG__",
+            only: None,
+            rename: None,
+        },
+        config_set: &sets,
+        coerce: &Text,
+        filter: &mut |_layer, _tree| {},
+    });
+    assert!(taken.errors.is_empty());
+    let graph = taken.builder.build().unwrap();
+    let leaf = graph.get(&crate::path!("name")).unwrap().leaves().remove(0);
+    assert_eq!(graph.layer_name(leaf.origin), "--config-set");
+}
+
 // ---------------------------------------------------------------- nothing to read
 
 #[test]
