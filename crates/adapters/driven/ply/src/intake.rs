@@ -360,9 +360,11 @@ pub fn overrides_layer(entries: &[String], coerce: &dyn Coerce) -> Read {
 pub struct FileLayer {
     /// The layer's role.
     pub role: String,
-    /// The file's full absolute path, where it is or would be: intake reads
-    /// nothing, so it only names the file. A relative one is
-    /// [`IntakeError::LayerPathNotAbsolute`].
+    /// Where the file is or would be: intake reads nothing, so it only
+    /// names the file. A relative path is resolved first, lexically (no
+    /// filesystem access, no symlinks: `std::path::absolute`) against the
+    /// current directory the [`EnvSnapshot`] holds; the resolved path is what
+    /// the layer stores, what is trimmed and what is shown.
     pub path: PathBuf,
     pub tree: Option<Value>,
     /// A missing required file is [`IntakeError::RequiredLayerMissing`]; a
@@ -563,9 +565,10 @@ impl Stack {
         let mut roles: Vec<String> = Vec::new();
         for (file, path) in files.into_iter().zip(shown) {
             if !file.path.is_absolute() {
-                errors.push(IntakeError::LayerPathNotAbsolute {
+                errors.push(IntakeError::LayerPathUnresolved {
                     layer: file.role,
                     path,
+                    reason: String::new(),
                 });
                 continue;
             }
@@ -680,10 +683,14 @@ pub enum IntakeError {
     /// ([`DEFAULT`], [`ENV`], [`CONFIG_SET`]): an origin would name two
     /// sources. The later layer is not added.
     DuplicateLayer { layer: String, path: String },
-    /// A file layer whose path is not absolute: a layer is shown by the
-    /// exact file, and a relative path names a different one by where the
-    /// reader stood. The layer is not added.
-    LayerPathNotAbsolute { layer: String, path: String },
+    /// A file layer whose relative path could not be made absolute: the
+    /// current directory is unreadable, or the path cannot be resolved.
+    /// `path` is as given, `reason` the system's. The layer is not added.
+    LayerPathUnresolved {
+        layer: String,
+        path: String,
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for IntakeError {
@@ -706,7 +713,7 @@ impl Diagnostic for IntakeError {
             Self::NotUtf8 { .. } => code!("not-utf8"),
             Self::RequiredLayerMissing { .. } => code!("required-layer-missing"),
             Self::DuplicateLayer { .. } => code!("duplicate-layer"),
-            Self::LayerPathNotAbsolute { .. } => code!("layer-path-not-absolute"),
+            Self::LayerPathUnresolved { .. } => code!("layer-path-unresolved"),
         }
     }
 
@@ -730,11 +737,20 @@ impl Diagnostic for IntakeError {
                 ("name", name.as_str().into()),
                 ("keys", keys.as_str().into()),
             ],
-            Self::RequiredLayerMissing { layer, path }
-            | Self::DuplicateLayer { layer, path }
-            | Self::LayerPathNotAbsolute { layer, path } => vec![
+            Self::RequiredLayerMissing { layer, path } | Self::DuplicateLayer { layer, path } => {
+                vec![
+                    ("layer", layer.as_str().into()),
+                    ("path", path.as_str().into()),
+                ]
+            }
+            Self::LayerPathUnresolved {
+                layer,
+                path,
+                reason,
+            } => vec![
                 ("layer", layer.as_str().into()),
                 ("path", path.as_str().into()),
+                ("reason", reason.as_str().into()),
             ],
         }
     }
@@ -778,9 +794,10 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             layer: "project".into(),
             path: "/work/project.yaml".into(),
         }),
-        Box::new(IntakeError::LayerPathNotAbsolute {
+        Box::new(IntakeError::LayerPathUnresolved {
             layer: "project".into(),
             path: ".demo/config.yaml".into(),
+            reason: "no current directory".into(),
         }),
     ]
 }

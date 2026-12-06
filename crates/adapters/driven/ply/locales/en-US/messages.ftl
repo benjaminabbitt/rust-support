@@ -20,4 +20,4 @@ ambiguous-key = the variable { $name } names a key that { $keys } all match, dif
 not-utf8 = the variable { $name } holds a value that is not UTF-8
 required-layer-missing = the file { $path } (layer { $layer }) must be there and is not
 duplicate-layer = the file { $path } is the layer { $layer }, which another layer is already: an origin would name two sources, so it is not added
-layer-path-not-absolute = the file { $path } of the layer { $layer } is not an absolute path: a layer is shown by the exact file, and a relative path names another by where it is read from
+layer-path-unresolved = the file { $path } of the layer { $layer } could not be made an absolute path: { $reason }

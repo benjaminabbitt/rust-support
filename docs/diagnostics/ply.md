@@ -90,13 +90,13 @@ the path { $path } has a # with no name after it at byte { $at }: a virtual segm
 
 Args: `at`, `path`.
 
-## ply-layer-path-not-absolute
+## ply-layer-path-unresolved
 
 ```fluent
-the file { $path } of the layer { $layer } is not an absolute path: a layer is shown by the exact file, and a relative path names another by where it is read from
+the file { $path } of the layer { $layer } could not be made an absolute path: { $reason }
 ```
 
-Args: `layer`, `path`.
+Args: `layer`, `path`, `reason`.
 
 ## ply-not-a-key-path
 

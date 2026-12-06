@@ -126,7 +126,7 @@ impl Case {
         coerce: &dyn Coerce,
         filter: &mut LayerFilter<'_>,
     ) -> (Graph, Vec<IntakeError>) {
-        let env = EnvSnapshot::of(self.vars);
+        let env = EnvSnapshot::of(self.vars).with_cwd(cwd());
         let taken = intake(Sources {
             defaults: self.defaults,
             files: self.files,
@@ -918,23 +918,115 @@ fn test_a_missing_required_file_is_named_by_its_path_in_the_message() {
     );
 }
 
+/// The working directory the tests' snapshots hold: never the process's,
+/// which parallel tests share.
+fn cwd() -> std::path::PathBuf {
+    os::fixture("/work/cwd")
+}
+
+/// Intake over these files, in a snapshot whose current directory is [`cwd`].
+fn taken_in_cwd(files: Vec<FileLayer>) -> Intaken {
+    let env = EnvSnapshot::of::<&str, &str>([]).with_cwd(cwd());
+    intake(Sources {
+        defaults: None,
+        files,
+        env: &env,
+        env_rules: rules(),
+        config_set: &[],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    })
+}
+
 #[test]
-fn test_a_file_with_a_relative_path_is_refused_and_not_added() {
-    let mut c = case();
-    c.files.push(FileLayer::optional(
+fn test_a_relative_path_is_resolved_against_the_current_directory_and_shown_so() {
+    let taken = taken_in_cwd(vec![FileLayer::optional(
         PROJECT,
-        ".demo/config.yaml",
+        "./.demo/config.yaml",
         Some(yaml("a: 1\n")),
-    ));
-    let (graph, errors) = c.run();
+    )]);
+    assert_eq!(taken.errors, []);
+    let resolved = cwd().join(".demo").join("config.yaml");
+    assert_eq!(taken.layers[0].shown, resolved.display().to_string());
+    assert_eq!(taken.layers[0].path, Some(resolved));
+    assert!(taken.layers[0].path.as_ref().unwrap().is_absolute());
+}
+
+#[test]
+fn test_a_relative_and_an_absolute_path_to_one_file_are_one_file() {
+    let taken = taken_in_cwd(vec![
+        FileLayer::optional("a", "sub/config.yaml", Some(yaml("a: 1\n"))),
+        FileLayer::optional(
+            "b",
+            cwd().join("sub").join("config.yaml"),
+            Some(yaml("b: 1\n")),
+        ),
+    ]);
+    assert_eq!(taken.errors, []);
+    assert_eq!(taken.layers[0].path, taken.layers[1].path);
+    assert_eq!(taken.layers[0].shown, "config.yaml");
+    assert_eq!(taken.layers[1].shown, "config.yaml");
+}
+
+#[test]
+fn test_an_absent_optional_relative_file_takes_part_in_the_trim() {
+    let taken = taken_in_cwd(vec![
+        FileLayer::optional(
+            "a",
+            cwd().join("home").join("config.yaml"),
+            Some(yaml("a: 1\n")),
+        ),
+        FileLayer::optional("b", rel(&["proj", "config.yaml"]), None),
+    ]);
+    assert_eq!(taken.errors, []);
+    assert_eq!(taken.layers.len(), 1);
+    assert_eq!(taken.layers[0].shown, rel(&["home", "config.yaml"]));
+}
+
+#[test]
+fn test_a_missing_required_relative_file_is_named_by_its_resolved_path() {
+    let taken = taken_in_cwd(vec![FileLayer::required("explicit", "x.yaml", None)]);
     assert_eq!(
-        errors,
-        [IntakeError::LayerPathNotAbsolute {
-            layer: PROJECT.into(),
-            path: ".demo/config.yaml".into()
+        taken.errors,
+        [IntakeError::RequiredLayerMissing {
+            layer: "explicit".into(),
+            path: cwd().join("x.yaml").display().to_string()
         }]
     );
-    assert_eq!(at(&graph, "a"), None);
+}
+
+#[test]
+fn test_an_unreadable_current_directory_refuses_a_relative_layer_and_not_an_absolute_one() {
+    let env = EnvSnapshot::of::<&str, &str>([]).without_cwd(std::io::Error::other("gone"));
+    let taken = intake(Sources {
+        defaults: None,
+        files: vec![
+            FileLayer::optional("a", "rel.yaml", Some(yaml("a: 1\n"))),
+            FileLayer::optional("b", file("b"), Some(yaml("b: 1\n"))),
+        ],
+        env: &env,
+        env_rules: rules(),
+        config_set: &[],
+        coerce: &Text,
+        filter: &mut |_, _| {},
+    });
+    assert_eq!(taken.errors.len(), 1, "{:?}", taken.errors);
+    assert_eq!(taken.errors[0].code(), "ply-layer-path-unresolved");
+    let roles: Vec<&str> = taken.layers.iter().map(|l| l.role.as_str()).collect();
+    assert_eq!(roles, ["b"]);
+}
+
+#[test]
+fn test_the_refusal_of_a_relative_path_is_gone_from_the_catalog() {
+    let codes: Vec<String> = crate::diagnostic_samples()
+        .iter()
+        .map(|d| d.code().to_string())
+        .collect();
+    assert!(
+        !codes.contains(&"ply-layer-path-not-absolute".to_string()),
+        "{codes:?}"
+    );
+    assert!(codes.contains(&"ply-layer-path-unresolved".to_string()));
 }
 
 // ---------------------------------------------------------------- how file layers are shown together
