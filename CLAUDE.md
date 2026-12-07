@@ -84,7 +84,7 @@ bypass it, and the `std::env` reads and writes: the environment is read once
 into `process-env`'s `EnvSnapshot`, the only allowed site. The same list is `templates/clippy-disallowed.toml`, the canonical copy
 consumers take; `just lint` refuses to run if the two disagree, and a consumer
 checks its own with `just lint-clippy-sync`. `just lint-os` (`scripts/os-cfg-check.sh`)
-keeps OS-naming cfgs out of `crates/` but the `os` crate, the seam; the gate-kit (`templates/README.md`) says
+keeps OS-specific code (cfgs, `std::os::`, target-only dependencies) out of every crate but the platform-adapter crates `scripts/os-cfg-allow.txt` lists, one per entry with its reason (the `os` crate is one); the gate-kit (`templates/README.md`) says
 what consumers copy. Their self-tests are `scripts/*.selftest.sh`.
 
 ## A test's fake program is `fixture-program`'s, never a written executable

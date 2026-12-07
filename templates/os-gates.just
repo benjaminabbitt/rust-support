@@ -12,14 +12,17 @@
 #                     templates/clippy-disallowed.toml is, e.g.
 #                     "../rust-support/templates/clippy-disallowed.toml".
 #
-# and has scripts/os-cfg-check.sh, scripts/os-cfg-allow.txt and
+# and has scripts/os-cfg-check.sh, scripts/os-cfg-allow.txt (its own
+# crate list) and
 # scripts/clippy-sync-check.sh from this repository's scripts/ (copied; the
 # copies are independent). The self-tests (scripts/*.selftest.sh) stay here.
 
-# Nothing in this workspace names an operating system: what differs between
-# them is the os crate's alone. No cfg naming one, `cfg!(`,
-# `std::os::`, `split_paths` or target-specific dependency, tests included,
-# but the allowlist's (scripts/os-cfg-allow.txt).
+# OS-specific code is a layer: a cfg naming an OS or `cfg!(`, a platform-only
+# API (`std::os::`, `split_paths`), or a dependency declared for one platform
+# (a `[target.` manifest table). It is allowed only in the platform-adapter
+# crates scripts/os-cfg-allow.txt lists, one crate per entry with its reason
+# (`<crate dir> | <why>`), each under an adapters/ ring behind a port and
+# chosen by a cargo feature. Everywhere else, tests included, it fails.
 [no-exit-message]
 lint-os:
     @{{TOP}}/scripts/os-cfg-check.sh

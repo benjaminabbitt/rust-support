@@ -14,8 +14,8 @@ these files; the copies are independent. Nothing here is linked.
 | `arch-gates.just` | `gates/arch-gates.just`, then `import` it | `lint-arch`: the architecture lint (see below) |
 | `arch-rules.toml` | the repository's top level | the rules table to start from: which role may depend on which |
 | `ci.yml` | `.github/workflows/ci.yml` | Linux gates plus a native Windows build and test |
-| `../scripts/os-cfg-check.sh` | `scripts/` | no OS-naming cfg, `cfg!(`, `std::os::`, `split_paths` or target dependency under `crates/` |
-| `../scripts/os-cfg-allow.txt` | `scripts/` | the seam: one `<file> \| <text on the line> \| <why>` per exception (empty by default; a stale entry fails) |
+| `../scripts/os-cfg-check.sh` | `scripts/` | no OS-naming cfg, `cfg!(`, `std::os::`, `split_paths` or target dependency under `crates/` outside an allowed platform-adapter crate |
+| `../scripts/os-cfg-allow.txt` | `scripts/` | the platform-adapter crates: one `<crate dir> \| <why>` per crate, under an `adapters/` ring (a stale entry fails; start it empty) |
 | `../scripts/clippy-sync-check.sh` | `scripts/` | fails when a `clippy.toml` lacks an entry of the template |
 
 ## ltk rules

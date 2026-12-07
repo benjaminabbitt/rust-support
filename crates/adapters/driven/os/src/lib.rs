@@ -23,9 +23,9 @@
 //! starts (a drive or share on Windows), as `std::path` parses it, for the
 //! file-system seam's re-rooting.
 //!
-//! Nothing outside this crate names `cfg(unix|windows|target_os|..)`,
+//! Nothing outside the allowlisted platform-adapter crates names `cfg(unix|windows|target_os|..)`,
 //! `cfg!(..)`, `std::os::` or `split_paths`: `just lint-os`
-//! checks it, with an allowlist (`scripts/os-cfg-allow.txt`).
+//! checks it, against the crate list in `scripts/os-cfg-allow.txt`.
 //!
 //! Not here: an owner-only DACL on Windows. A private
 //! [`Mode`] is the owner's alone on unix and is not enforced on Windows,

@@ -1,6 +1,7 @@
-# The allowed exceptions to `just lint-os` (scripts/os-cfg-check.sh): code
-# in this workspace that names an OS. One per line:
-#   <file> | <text on the line> | <why>
-# The os crate (crates/adapters/driven/os) is the seam and is not checked,
-# so it needs no entry here. Keep it short: an exception is code the os
-# crate cannot hold. None today.
+# The platform-adapter crates allowed to hold OS-specific code, for
+# `just lint-os` (scripts/os-cfg-check.sh). One crate per line:
+#   <crate dir> | <why>
+# The whole crate is covered (sources, tests, manifest); the entry never
+# widens past it. It must sit under an adapters/ ring, behind a port the
+# rest of the workspace depends on.
+crates/adapters/driven/os | the platform seam: what differs between operating systems (paths, permissions, file identity) behind the Flavor and Os ports
