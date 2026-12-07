@@ -54,8 +54,10 @@ async fn test_the_right_bearer_is_served_over_tls() {
 async fn test_a_wrong_missing_or_malformed_bearer_gets_a_bare_unauthenticated() {
     let mut world = serve().await;
     let channel = world.channel().await;
-    let good = world.token.to_text();
-    let other = bearer_token::Token::from_bytes([0x5b; 32]).to_authorization();
+    let good = world.token.to_text().to_string();
+    let other = bearer_token::Token::from_bytes([0x5b; 32])
+        .to_authorization()
+        .to_string();
     let cases: Vec<(&str, Option<String>)> = vec![
         ("missing", None),
         ("wrong", Some(other)),

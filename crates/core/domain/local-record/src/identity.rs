@@ -1,15 +1,17 @@
 //! A server's identity: its certificate and its private key.
 
+use zeroize::Zeroizing;
+
 use crate::PublicCert;
 
 /// What a server presents and signs with: the public certificate (which a
 /// record carries and a client pins) and the private key (PKCS#8 PEM), which
 /// stays in the process that serves. The key is a secret: `Debug` withholds
-/// it. One type from the mint that makes it to the server that serves with it.
+/// it, and the memory that holds it is wiped when the identity is dropped. One type from the mint that makes it to the server that serves with it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct TlsIdentity {
     public: PublicCert,
-    key_pem: String,
+    key_pem: Zeroizing<String>,
 }
 
 impl TlsIdentity {
@@ -18,7 +20,7 @@ impl TlsIdentity {
     pub fn new(public: PublicCert, key_pem: impl Into<String>) -> TlsIdentity {
         TlsIdentity {
             public,
-            key_pem: key_pem.into(),
+            key_pem: Zeroizing::new(key_pem.into()),
         }
     }
 

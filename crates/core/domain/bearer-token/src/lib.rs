@@ -19,6 +19,8 @@
 
 mod error;
 
+pub use zeroize::Zeroizing;
+
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{BearerError, DOCS, EN_US};
@@ -31,7 +33,7 @@ pub const AUTHORIZATION_HEADER: &str = "authorization";
 pub const AUTHORIZATION_SCHEME: &str = "Bearer";
 
 /// A bearer token: 256 bits, shown to nobody. Its `Debug` is redacted.
-#[derive(Clone)]
+#[derive(Clone, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct Token([u8; 32]);
 
 /// Equality of two tokens is compared in constant time: how long it takes
@@ -65,8 +67,16 @@ impl Token {
     }
 
     /// The token as 64 lowercase hexadecimal digits: how a record holds it.
-    pub fn to_text(&self) -> String {
-        self.0.iter().map(|b| format!("{b:02x}")).collect()
+    /// Wiped when dropped, and written without an intermediate copy that
+    /// would outlive it.
+    pub fn to_text(&self) -> Zeroizing<String> {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut text = Zeroizing::new(String::with_capacity(64));
+        for b in self.0 {
+            text.push(DIGITS[usize::from(b >> 4)] as char);
+            text.push(DIGITS[usize::from(b & 0x0f)] as char);
+        }
+        text
     }
 
     /// The token a text holds, or [`BearerError::MalformedToken`]: anything
@@ -99,8 +109,13 @@ impl Token {
 
     /// The header value that presents this token: `Bearer <token text>`. A
     /// secret: it goes to the one request it authorizes and nowhere else.
-    pub fn to_authorization(&self) -> String {
-        format!("{AUTHORIZATION_SCHEME} {}", self.to_text())
+    /// Wiped when dropped.
+    pub fn to_authorization(&self) -> Zeroizing<String> {
+        let mut value = Zeroizing::new(String::with_capacity(AUTHORIZATION_SCHEME.len() + 65));
+        value.push_str(AUTHORIZATION_SCHEME);
+        value.push(' ');
+        value.push_str(&self.to_text());
+        value
     }
 }
 

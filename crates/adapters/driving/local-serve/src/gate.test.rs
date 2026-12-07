@@ -86,7 +86,7 @@ async fn test_the_scheme_may_be_in_any_case() {
     for scheme in ["bearer", "BEARER", "bEaReR"] {
         let (_, headers, _) = reply(
             gated(&calls),
-            request(&[value(&format!("{scheme} {}", token().to_text()))]),
+            request(&[value(&format!("{scheme} {}", *token().to_text()))]),
         )
         .await;
         assert_eq!(headers.get("x-inner").unwrap(), "yes", "{scheme}");
@@ -96,10 +96,10 @@ async fn test_the_scheme_may_be_in_any_case() {
 
 /// Every way a request fails to present the bearer, and what it presents.
 fn refusals() -> Vec<(&'static str, Vec<HeaderValue>)> {
-    let good = token().to_text();
+    let good = token().to_text().to_string();
     let mut flipped = *token().as_bytes();
     flipped[31] ^= 1;
-    let one_bit_off = Token::from_bytes(flipped).to_text();
+    let one_bit_off = Token::from_bytes(flipped).to_text().to_string();
     let digest_text: String = token()
         .digest()
         .as_bytes()

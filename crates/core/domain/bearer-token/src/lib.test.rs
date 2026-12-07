@@ -41,7 +41,7 @@ fn test_a_tokens_text_is_64_lowercase_hexadecimal_digits() {
     bytes[1] = 0x0f;
     bytes[2] = 0xa5;
     bytes[31] = 0xff;
-    let text = Token::from_bytes(bytes).to_text();
+    let text = Token::from_bytes(bytes).to_text().to_string();
     assert_eq!(text.len(), 64);
     assert_eq!(text, format!("000fa5{}ff", "0".repeat(56)));
 }
@@ -57,7 +57,7 @@ fn test_a_token_round_trips_through_its_text() {
         *byte = (i as u8).wrapping_mul(37).wrapping_add(11);
     }
     let minted = Token::from_bytes(mixed);
-    assert_eq!(minted.to_text(), hex(&mixed));
+    assert_eq!(&*minted.to_text(), &hex(&mixed));
     assert_eq!(Token::from_text(&hex(&mixed)), Ok(minted));
 }
 
@@ -162,8 +162,8 @@ fn test_the_header_is_authorization_and_the_scheme_is_bearer() {
 fn test_an_authorization_value_is_the_scheme_a_space_and_the_tokens_text() {
     let minted = token(0x5a);
     assert_eq!(
-        minted.to_authorization(),
-        format!("Bearer {}", minted.to_text())
+        &*minted.to_authorization(),
+        &format!("Bearer {}", &*minted.to_text())
     );
 }
 
@@ -177,7 +177,7 @@ fn test_an_authorization_value_round_trips() {
 
 #[test]
 fn test_the_scheme_is_matched_without_regard_to_case() {
-    let text = token(0x5a).to_text();
+    let text = token(0x5a).to_text().to_string();
     for scheme in ["bearer", "BEARER", "bEaReR"] {
         assert_eq!(
             parse_authorization(&format!("{scheme} {text}")),
@@ -189,7 +189,7 @@ fn test_the_scheme_is_matched_without_regard_to_case() {
 
 #[test]
 fn test_a_value_that_is_not_bearer_and_one_token_is_refused() {
-    let text = token(0x5a).to_text();
+    let text = token(0x5a).to_text().to_string();
     let cases: Vec<(&str, String)> = vec![
         ("empty", String::new()),
         ("the scheme alone", "Bearer".to_string()),
@@ -242,4 +242,20 @@ fn test_token_equality_is_the_constant_time_comparison() {
             assert_eq!(a == b, bool::from(a.ct_eq(&b)));
         }
     }
+}
+
+/// A token wipes its bytes when dropped, and the texts it hands out are
+/// wiped when theirs are: the types say so.
+#[test]
+fn test_a_token_and_its_texts_are_wiped_not_left_behind() {
+    use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+    fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
+    let mut minted = token(0xAB);
+    wiped_on_drop(&minted);
+    let text: Zeroizing<String> = minted.to_text();
+    assert_eq!(&*text, &"ab".repeat(32));
+    let header: Zeroizing<String> = minted.to_authorization();
+    assert_eq!(&*header, &format!("Bearer {}", "ab".repeat(32)));
+    minted.zeroize();
+    assert_eq!(minted.as_bytes(), &[0u8; 32]);
 }

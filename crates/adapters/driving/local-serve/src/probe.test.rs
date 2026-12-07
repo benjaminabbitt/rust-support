@@ -175,7 +175,7 @@ impl World {
     }
 
     pub fn bearer(&self) -> String {
-        self.token.to_authorization()
+        self.token.to_authorization().to_string()
     }
 }
 

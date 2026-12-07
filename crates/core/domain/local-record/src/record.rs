@@ -68,16 +68,17 @@ impl<X: RecordExtra> Record<X> {
             pid: u32,
             endpoint: String,
             cert: String,
-            bearer: String,
+            bearer: &'a str,
             extra: &'a Fields,
         }
         let extra = self.extra.to_fields();
+        let bearer = self.bearer.to_text();
         serde_json::to_vec(&Wire {
             format: FORMAT,
             pid: self.pid,
             endpoint: self.endpoint.url(),
             cert: self.cert.to_base64(),
-            bearer: self.bearer.to_text(),
+            bearer: &bearer,
             extra: &extra,
         })
         .unwrap()

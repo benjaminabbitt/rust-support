@@ -13,6 +13,8 @@ coded-diagnostic.workspace = true
 sha2.workspace = true
 # The digest's comparison, in constant time.
 subtle.workspace = true
+# The secrets this crate holds are wiped when dropped.
+zeroize.workspace = true
 
 [dev-dependencies]
 # Rendering catalogs' English (`english_for!`), for the tests that hold it

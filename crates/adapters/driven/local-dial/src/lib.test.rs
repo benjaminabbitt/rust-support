@@ -268,7 +268,7 @@ fn test_the_interceptor_presents_the_token_as_a_bearer_authorization() {
             .unwrap()
             .to_str()
             .unwrap(),
-        token().to_authorization()
+        token().to_authorization().to_string()
     );
 }
 
@@ -282,7 +282,10 @@ fn test_the_interceptor_replaces_an_authorization_the_request_carries() {
     let request = interceptor.call(request).unwrap();
     let values: Vec<_> = request.metadata().get_all("authorization").iter().collect();
     assert_eq!(values.len(), 1, "one authorization, not two");
-    assert_eq!(values[0].to_str().unwrap(), token().to_authorization());
+    assert_eq!(
+        values[0].to_str().unwrap(),
+        token().to_authorization().as_str()
+    );
 }
 
 #[test]
@@ -314,7 +317,7 @@ async fn test_the_bearer_reaches_the_server_in_the_authorization_header() {
         .unwrap();
     assert_eq!(
         served.calls.recv().await,
-        Some(Some(token().to_authorization()))
+        Some(Some(token().to_authorization().to_string()))
     );
 }
 
