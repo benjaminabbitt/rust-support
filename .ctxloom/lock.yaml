@@ -1,0 +1,74 @@
+schema_version: 3
+bundles:
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/containers:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    requested_version: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    kind: sha
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/core-practices:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    requested_version: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    kind: sha
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/developer-mindset:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    requested_version: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    kind: sha
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/just:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    requested_version: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    kind: sha
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/rust-development:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    kind: branch
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/rust-test-support-pattern:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    requested_version: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    kind: sha
+  ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/typescript-development:
+    sha: 229ab438a61b35fd85e505e5dc4add3667193f6c
+    url: https://github.com/benjaminabbitt/ctxloom-personal
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/agent-roles:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/ai-coding-general:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/ai-developer:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    requested_version: 022bb044ccd59772579630d1cc882027b7557a9c
+    kind: sha
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/code-quality:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/conduct:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/git:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    requested_version: 022bb044ccd59772579630d1cc882027b7557a9c
+    kind: sha
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/rust-development:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/testing:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    requested_version: 022bb044ccd59772579630d1cc882027b7557a9c
+    kind: sha
+  ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/typescript-development:
+    sha: 022bb044ccd59772579630d1cc882027b7557a9c
+    url: https://github.com/ctxloom/ctxloom-default
+    kind: branch

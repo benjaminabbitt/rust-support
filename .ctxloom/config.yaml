@@ -1,0 +1,13 @@
+schema_version: 10
+agents:
+  developer:
+    description: Implements code under rust-support's rules
+    engine: claude-code
+    engines:
+      claude-code:
+        model: sonnet
+        permissions:
+          defaultMode: bypassPermissions
+    profiles:
+      - working
+    runtime: host
