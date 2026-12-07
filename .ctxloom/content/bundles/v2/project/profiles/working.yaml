@@ -1,0 +1,8 @@
+parents:
+  - default
+  - ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/rust-development#profiles/rust-developer
+  - ctxloom+git://github.com/ctxloom/ctxloom-default//bundles/typescript-development#profiles/typescript-web-developer
+  - ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/rust-development#profiles/rust-developer
+  - ctxloom+git://github.com/benjaminabbitt/ctxloom-personal//bundles/typescript-development#profiles/typescript-web-developer
+bundles:
+  - ctxloom-default/agent-roles#fragments/developer-escalation
