@@ -57,7 +57,7 @@ version is the repository's, and `VERSION` says which).
 
 | recipe | what it does |
 |---|---|
-| `dev::pins-check` | pre-commit: no `[patch]`/`[replace]`, no path dependency outside the repository, no tracked `.cargo/config.toml` with `[patch]`/`[replace]`/`paths`, no tracked `.cargo/local-pins.toml`; every git dependency a full 40-hex `rev` (no branch/tag); Cargo.lock holds each pin from git (catches a lock rewritten by a local-pins patch) |
+| `dev::pins-check` | pre-commit, over the git index (the staged Cargo.toml, Cargo.lock, pins.toml and tracked-file list; an unstaged edit changes nothing): no `[patch]`/`[replace]`, no path dependency outside the repository, no tracked `.cargo/config.toml` with `[patch]`/`[replace]`/`paths`, no tracked `.cargo/local-pins.toml`; every git dependency a full 40-hex `rev` (no branch/tag); Cargo.lock holds each pin from git (catches a lock rewritten by a local-pins patch) |
 | `dev::pins-reachable [--no-fetch]` | pre-push: every pinned hash (Cargo.toml, Cargo.lock, submodule pointers) is on its dependency's remote default branch, else `push <dep> first (or run just land)` |
 | `dev::land [REPO...] [--go] [--no-fetch] [--keep-going]` | push order across repositories (dependencies first) from their pins and the registry; a dry run unless `--go` |
 | `dev::doctor` | report registry, siblings, git sources and the checkout each resolves to, whether `.cargo/local-pins.toml` exists, submodules, what is missing; exit 1 on a problem |

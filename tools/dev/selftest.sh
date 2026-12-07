@@ -96,10 +96,24 @@ ok_run dev --project "$app" pins-check
 has 'ok'
 chk() { # description, pattern, mutation command (run in app), then undone by git checkout
   local desc=$1 pat=$2; shift 2
-  ( cd "$app" && "$@" )
+  ( cd "$app" && "$@" && git add -A )
   expect_fail "pins-check $desc" "$pat" dev --project "$app" pins-check
   git -C "$app" reset -q --hard; git -C "$app" clean -qfd -e spec
 }
+# The verdict is the INDEX's (the pre-commit hook judges what the commit holds):
+# an unstaged edit neither fails a good staged state nor rescues a bad one.
+( cd "$app" && sed -i -E 's|^(lib-a = \{ git = "[^"]+")|\1, branch = "main"|' Cargo.toml )
+ok_run dev --project "$app" pins-check
+has 'ok' "an unstaged bad Cargo.toml"
+( cd "$app" && sed -i '/^source = "git+file.*lib/d' Cargo.lock )
+ok_run dev --project "$app" pins-check
+git -C "$app" reset -q --hard
+( cd "$app" && sed -i -E 's|^(lib-a = \{ git = "[^"]+")|\1, branch = "main"|' Cargo.toml && git add Cargo.toml && git checkout -q -- Cargo.toml )
+expect_fail "pins-check of a bad staged Cargo.toml with a good working copy" 'branch' dev --project "$app" pins-check
+git -C "$app" reset -q --hard
+( cd "$app" && cp pins.toml "$W/pins.keep" && printf 'schema = 2\n' > pins.toml && git add pins.toml && cp "$W/pins.keep" pins.toml )
+expect_fail "pins-check of a bad staged pins.toml with a good working copy" 'schema' dev --project "$app" pins-check
+git -C "$app" reset -q --hard
 chk "branch pin" 'branch' sed -i -E 's|^(lib-a = \{ git = "[^"]+")|\1, branch = "main"|' Cargo.toml
 chk "tag pin" 'tag' sed -i -E 's|^(lib-a = \{ git = "[^"]+")|\1, tag = "v1"|' Cargo.toml
 chk "short hash" '40' sed -i -E 's|(lib-b = \{ git = "[^"]+", rev = ")([0-9a-f]{7})[0-9a-f]+|\1\2|' Cargo.toml
@@ -121,11 +135,11 @@ git -C "$app" add -f .cargo/config.toml
 ok_run dev --project "$app" pins-check
 git -C "$app" reset -q -- .cargo/config.toml; rm -f "$app/.cargo/config.toml"
 printf 'schema = 2\n' > "$app/pins.toml.new"
-cp "$app/pins.toml" "$W/pins.good"; cp "$app/pins.toml.new" "$app/pins.toml"
+cp "$app/pins.toml" "$W/pins.good"; cp "$app/pins.toml.new" "$app/pins.toml"; git -C "$app" add pins.toml
 expect_fail "schema" 'schema' dev --project "$app" pins-check
-printf 'schema = 1\nmin_version = "99.0.0"\n' > "$app/pins.toml"
+printf 'schema = 1\nmin_version = "99.0.0"\n' > "$app/pins.toml"; git -C "$app" add pins.toml
 expect_fail "min_version" 'version' dev --project "$app" pins-check
-cp "$W/pins.good" "$app/pins.toml"; rm "$app/pins.toml.new"
+cp "$W/pins.good" "$app/pins.toml"; rm "$app/pins.toml.new"; git -C "$app" add pins.toml
 
 echo "== doctor"
 ok_run dev --project "$app" doctor

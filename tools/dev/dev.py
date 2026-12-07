@@ -13,7 +13,8 @@ this file), or directly:
 Commands (the module's recipes are `dev::<command>`):
 
     pins-check        pre-commit: nothing path-based (no tracked .cargo/local-pins.toml),
-                      full-hash pins
+                      full-hash pins; judges the git INDEX (what the commit holds),
+                      never the working tree
     pins-reachable [--no-fetch]
                       pre-push: every pinned hash is on its dependency's remote
     land [REPO...] [--go] [--no-fetch] [--keep-going]
@@ -41,7 +42,6 @@ A repository's pins.toml (schema 1) declares what is repo-specific:
     run = ["just", "check-core-lockstep"]
 """
 import fnmatch
-import glob
 import graphlib
 import os
 import re
@@ -156,6 +156,17 @@ def read_toml(path):
         with open(path, "rb") as f:
             return tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+
+def read_index_toml(project, rel):
+    """A tracked file's STAGED content, parsed (None when absent from the index or invalid)."""
+    p = git(project, "show", f":{rel}")
+    if p.returncode != 0:
+        return None
+    try:
+        return tomllib.loads(p.stdout)
+    except tomllib.TOMLDecodeError:
         return None
 
 
@@ -383,11 +394,18 @@ def pins_of(project):
     return out
 
 
-def load_pins(project):
+def load_pins(project, staged=False):
     path = os.path.join(project, "pins.toml")
-    if not os.path.isfile(path):
+    if staged:
+        doc = read_index_toml(project, "pins.toml")
+        if doc is None and "pins.toml" in tracked(project, "pins.toml"):
+            raise Fail(f"{path} (staged) is not valid TOML")
+        if doc is None:
+            return {"check": []}
+    elif not os.path.isfile(path):
         return {"check": []}
-    doc = read_toml(path)
+    else:
+        doc = read_toml(path)
     if doc is None:
         raise Fail(f"{path} is not valid TOML")
     if doc.get("schema") != SCHEMA:
@@ -403,16 +421,20 @@ def load_pins(project):
 # ---- pins-check ---------------------------------------------------------------
 
 def workspace_dirs(project):
-    doc = read_toml(os.path.join(project, "Cargo.toml")) or {}
+    """The directories of the root manifest's workspace members, from the index."""
+    doc = read_index_toml(project, "Cargo.toml") or {}
     ws = doc.get("workspace") or {}
+    dirs = {os.path.dirname(m) for m in manifests(project)}
+
+    def matches(d, pat):  # cargo's glob: `*` stays inside one path segment
+        want, have = pat.rstrip("/").split("/"), d.split("/")
+        return len(want) == len(have) and all(fnmatch.fnmatchcase(h, w) for h, w in zip(have, want))
+
     out = {""}
     for pat in ws.get("members", []):
-        for hit in glob.glob(os.path.join(project, pat)):
-            if os.path.isfile(os.path.join(hit, "Cargo.toml")):
-                out.add(os.path.relpath(hit, project))
+        out |= {d for d in dirs if d and matches(d, pat)}
     for pat in ws.get("exclude", []):
-        for hit in glob.glob(os.path.join(project, pat)):
-            out.discard(os.path.relpath(hit, project))
+        out -= {d for d in dirs if matches(d, pat)}
     return out
 
 
@@ -425,17 +447,17 @@ def cmd_pins_check(ctx, args):
             bad.append(f"{f}: cargo local-pins' machine-local patch file is tracked "
                        f"(git rm --cached it; `cargo local-pins` gitignores /{LOCAL_PINS})")
         elif re.search(r"(^|/)\.cargo/config(\.toml)?$", f):
-            doc = read_toml(os.path.join(project, f)) or {}
+            doc = read_index_toml(project, f) or {}
             if "patch" in doc or "replace" in doc or "paths" in doc:
                 bad.append(f"{f}: a tracked cargo config with [patch]/[replace]/paths")
-    lock = read_toml(os.path.join(project, "Cargo.lock"))
+    lock = read_index_toml(project, "Cargo.lock")
     in_ws = workspace_dirs(project)
     lock_have = {(p["name"], norm_url(p["source"][4:]), p["source"].rsplit("#", 1)[-1])
                  for p in (lock or {}).get("package", []) if p.get("source", "").startswith("git+")}
     lock_names = {p["name"] for p in (lock or {}).get("package", [])}
     for m in manifests(project):
         mdir = os.path.dirname(m)
-        doc = read_toml(os.path.join(project, m))
+        doc = read_index_toml(project, m)
         if doc is None:
             bad.append(f"{m}: not valid TOML")
             continue
@@ -460,7 +482,7 @@ def cmd_pins_check(ctx, args):
                 if d.package in lock_names and mdir in in_ws and (d.package, norm_url(d.url), d.rev) not in lock_have:
                     bad.append(f"Cargo.lock does not hold {d.package} at {d.rev[:8]} from git "
                                f"({m}): stale, or rewritten by a [patch] (run cargo local-pins clear, or cargo update -p {d.package})")
-    load_pins(project)  # a pins.toml of another schema, or needing a newer module, is refused
+    load_pins(project, staged=True)  # a pins.toml of another schema, or needing a newer module, is refused
     if bad:
         raise Fail("pins-check failed:\n  " + "\n  ".join(bad))
     say("pins-check: ok")
