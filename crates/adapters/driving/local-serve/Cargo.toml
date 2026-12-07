@@ -1,7 +1,7 @@
 [package]
 name = "local-serve"
 version = "0.1.0"
-description = "A local transport's server: gRPC services over TLS on a loopback address, every request gated on one bearer, the standard health service beside them, limits on requests, streams and handshakes, and a stop that returns once every copy of the services is released"
+description = "A local transport's server: gRPC services over TLS on a loopback address, every request gated on one bearer, the standard health service beside them, limits on requests, streams and handshakes, and a stop that returns once the tower stack's copies of the services are released"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

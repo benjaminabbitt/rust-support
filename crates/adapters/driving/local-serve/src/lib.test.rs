@@ -488,7 +488,7 @@ async fn test_a_stop_waits_for_a_call_that_finishes_within_the_grace() {
     assert_eq!(
         Arc::strong_count(&world.shared),
         1,
-        "every copy of the services is released"
+        "the tower stack's copies of the services are released"
     );
 }
 

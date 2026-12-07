@@ -22,9 +22,12 @@
 //!   peer that never handshakes delays no other.
 //! - **Stopping.** [`LocalServer::stop_within`] stops accepting at once, gives
 //!   the calls open `grace` to finish, then ends every connection still open
-//!   (a call still in its handler is cut), and returns only once every copy of
-//!   the services is released: a program that closes its store on the return
-//!   finds nothing still using it.
+//!   (a call still in its handler is cut), and returns only once the copies of
+//!   the services the tower stack holds are released (each clone of a service
+//!   and each call in flight). What a handler hands on is not counted: an
+//!   `Arc` of state moved into a future the handler spawned may outlive the
+//!   return, so a program that closes its store on the return must also end
+//!   the futures its handlers spawn.
 //!
 //! The server spawns its work on the runtime that awaits
 //! [`ServerBuilder::serve`], and needs a multi-thread runtime (or its own) if a
@@ -207,7 +210,11 @@ impl LocalServer {
 
     /// Stop serving: no new connection is accepted from this moment, the calls
     /// open get `grace` to finish, then every connection still open is ended.
-    /// Returns only once every copy of the services is released. A client that
+    /// Returns only once the copies of the services the tower stack holds are
+    /// released: each clone of a service and each call in flight, counted by
+    /// the server itself. State a handler hands to a future it spawned (an `Arc`
+    /// moved into it) is not counted and may outlive this: that future is the
+    /// program's to end. A client that
     /// holds a connection open, idle or in a call that never answers, never
     /// holds this past `grace` and the moment the cut connections take to end.
     pub async fn stop_within(mut self, grace: Duration) -> Result<(), ServeError> {
@@ -226,7 +233,8 @@ impl LocalServer {
                 (&mut self.ended).await
             }
         };
-        // The serving ended; the copies of the services that outlive it end.
+        // The serving ended; the tower stack's copies of the services, which
+        // outlive it a moment, end.
         self.live.until_none().await;
         ended
             .map_err(|_| stopped("the server ended without saying how".to_string()))?

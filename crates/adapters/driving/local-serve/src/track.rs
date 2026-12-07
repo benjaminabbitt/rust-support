@@ -1,8 +1,9 @@
 //! Counting the copies of the services alive.
 //!
-//! "Stopped" has to mean no copy of a service is left: a program that closes
-//! its store when a stop returns must find nothing still using it. When the
-//! server's own future has finished, hyper's per-request workers may still hold
+//! "Stopped" has to mean no copy of a service is left in the tower stack: a
+//! program that closes its store when a stop returns must find no request
+//! path still using it. State a handler hands to a future it spawns is outside
+//! this count. When the server's own future has finished, hyper's per-request workers may still hold
 //! a copy of a service (they end a moment after their connection), so the
 //! server counts its copies itself: each clone of the tracked service, and each
 //! call in flight, holds a [`Guard`], and a stop waits for the last one.
