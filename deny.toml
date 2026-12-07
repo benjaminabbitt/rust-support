@@ -12,6 +12,8 @@ version = 2
 allow = [
   "Apache-2.0",
   "BSD-3-Clause",
+  # ring, rustls-webpki and untrusted (the local transport's TLS): owner-approved.
+  "ISC",
   "MIT",
   "Unicode-3.0",
   "Zlib",

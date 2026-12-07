@@ -1,0 +1,37 @@
+[package]
+name = "local-record"
+version = "0.1.0"
+description = "The record a local transport's instance publishes so a client on this machine finds it: pid, endpoint, certificate and bearer, a consumer's own fields beside them, its JSON codec, and the endpoint URL's parsing"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+# The record's wire: one JSON object, readable by any client.
+serde.workspace = true
+serde_json.workspace = true
+# The certificate's DER as the record and a PEM hold it.
+base64.workspace = true
+
+[dev-dependencies]
+# Rendering catalogs' English (`english_for!`), for the tests that hold it
+# to the expected text, and reading the catalog's messages and variables.
+presentation = { workspace = true, features = ["test-support"] }
+fluent-syntax.workspace = true
+mutants.workspace = true
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests: their
+# dev-dependency turns it on, and no build of a binary does.
+test-support = []
+
+[lints]
+workspace = true

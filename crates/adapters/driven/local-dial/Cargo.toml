@@ -1,0 +1,45 @@
+[package]
+name = "local-dial"
+version = "0.1.0"
+description = "A gRPC channel to a local transport's instance: TLS on ring pinning the instance's certificate as the only trust root, named for the host dialed, and an interceptor that presents the bearer"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+local-record.workspace = true
+tokio = { workspace = true, features = ["time"] }
+# The client channel, TLS on ring (never aws-lc). No native or embedded roots:
+# the pinned certificate is the only root there is.
+tonic = { workspace = true, features = ["channel", "codegen", "tls-ring"] }
+
+[dev-dependencies]
+# Rendering catalogs' English (`english_for!`), for the tests that hold it
+# to the expected text, and reading the catalog's messages and variables.
+presentation = { workspace = true, features = ["test-support"] }
+fluent-syntax.workspace = true
+mutants.workspace = true
+# The identities the test servers present.
+local-tls.workspace = true
+# A server of the test's own to dial: tonic's, the standard health service,
+# and a listener on a port the system gives.
+tonic = { workspace = true, features = ["channel", "codegen", "router", "server", "tls-ring"] }
+tonic-health.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
+tokio-stream = { workspace = true, features = ["net"] }
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests: their
+# dev-dependency turns it on, and no build of a binary does.
+test-support = []
+
+[lints]
+workspace = true

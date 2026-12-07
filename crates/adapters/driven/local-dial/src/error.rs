@@ -1,0 +1,96 @@
+//! Why a channel could not be made; and this crate's catalog. None of it
+//! holds a bearer.
+
+use std::fmt;
+
+use coded_diagnostic::{Arg, Diagnostic};
+use local_record::EndpointError;
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DialError {
+    /// The endpoint is not an `https://<host>:<port>` URL (a plaintext one
+    /// included: there is no downgrade). Nothing was dialed.
+    Endpoint { cause: EndpointError },
+    /// The certificate cannot be a trust root.
+    Tls { ext_err_txt: String },
+    /// The connection or its TLS handshake failed or timed out: nobody
+    /// serves at the endpoint, or what serves there does not present the
+    /// pinned certificate for the host dialed.
+    Connect {
+        endpoint: String,
+        ext_err_txt: String,
+    },
+}
+
+impl fmt::Display for DialError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for DialError {}
+
+impl Diagnostic for DialError {
+    fn code(&self) -> &str {
+        match self {
+            DialError::Endpoint { .. } => coded_diagnostic::code!("endpoint"),
+            DialError::Tls { .. } => coded_diagnostic::code!("tls"),
+            DialError::Connect { .. } => coded_diagnostic::code!("connect"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            DialError::Endpoint { cause } => vec![("cause", cause.to_string().into())],
+            DialError::Tls { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
+            DialError::Connect {
+                endpoint,
+                ext_err_txt,
+            } => vec![
+                ("endpoint", endpoint.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+        }
+    }
+}
+
+/// This crate's en-US messages, its name first: what an edge's catalog
+/// embeds to render its diagnostics. The text of `locales/en-US/messages.ftl`,
+/// its ids under the crate's package name (`coded_diagnostic::build`).
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!(concat!(env!("OUT_DIR"), "/en-US.ftl")),
+);
+
+/// Where this crate's codes are documented: its page, an anchor to each.
+pub const DOCS: (&str, coded_diagnostic::Docs) = (
+    env!("CARGO_PKG_NAME"),
+    coded_diagnostic::Docs::anchored(concat!(
+        "https://github.com/benjaminabbitt/rust-support/blob/main/docs/diagnostics/",
+        env!("CARGO_PKG_NAME"),
+        ".md"
+    )),
+);
+
+/// One value of every error this crate defines, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
+        Box::new(DialError::Endpoint {
+            cause: EndpointError::Plaintext {
+                endpoint: "http://127.0.0.1:9".to_string(),
+            },
+        }),
+        Box::new(DialError::Tls {
+            ext_err_txt: "no certificate in the PEM".to_string(),
+        }),
+        Box::new(DialError::Connect {
+            endpoint: "https://127.0.0.1:9".to_string(),
+            ext_err_txt: "connection refused".to_string(),
+        }),
+    ]
+}
+
+#[cfg(test)]
+#[path = "error.test.rs"]
+mod tests;
