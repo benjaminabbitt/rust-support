@@ -468,6 +468,67 @@ fn test_withdrawing_never_removes_a_record_that_is_not_one() {
     assert!(fs.exists(&files.record_path()).unwrap());
 }
 
+// --- the record's mutations take turns ---
+
+#[test]
+fn test_the_lock_cannot_be_named_for_the_records_guard() {
+    let named = FileNames {
+        lock: "instance.record.guard".to_string(),
+        record: "instance.record".to_string(),
+    };
+    let (fs, dir) = rooted();
+    let err = InstanceFiles::new(fs, &dir, &named).err();
+    assert_eq!(
+        err,
+        Some(InstanceError::SameName {
+            name: "instance.record.guard".to_string()
+        })
+    );
+}
+
+/// The sidecar lock publishing and withdrawing hold while they change the
+/// record, as a test that plays the other party takes it.
+fn hold_guard(files: &InstanceFiles, fs: &dyn Fs) -> file_lock::Locked {
+    let guard = PathBuf::from(format!("{}.guard", files.record_path().display()));
+    file_lock::lock_within(fs, &guard, Duration::ZERO).expect("the guard was free")
+}
+
+/// The interleaving is forced, not waited for: the test IS the other party
+/// in the middle of changing the record (it holds the guard), and the
+/// withdrawal must neither compare nor remove while it does.
+#[test]
+fn test_a_withdrawal_leaves_the_record_while_another_changes_it() {
+    let (files, fs) = files();
+    let files = files.with_guard_wait(Duration::ZERO);
+    files.publish(&sample()).unwrap();
+    let other_party = hold_guard(&files, &*fs);
+    files.withdraw_own(&sample());
+    assert_eq!(files.record::<Demo>().unwrap(), Some(sample()));
+    drop(other_party);
+    files.withdraw_own(&sample());
+    assert_eq!(
+        files.record::<Demo>().unwrap(),
+        None,
+        "the guard was let go"
+    );
+}
+
+/// The other half of the same exclusion: a publish does not land in the
+/// middle of a withdrawal's compare and remove.
+#[test]
+fn test_a_publish_waits_for_a_change_in_progress_and_then_lands() {
+    let (files, fs) = files();
+    let files = files.with_guard_wait(Duration::ZERO);
+    files.publish(&sample()).unwrap();
+    let other_party = hold_guard(&files, &*fs);
+    let err = files.publish(&another()).unwrap_err();
+    assert!(matches!(err, InstanceError::Publish { .. }), "{err:?}");
+    assert_eq!(files.record::<Demo>().unwrap(), Some(sample()));
+    drop(other_party);
+    files.publish(&another()).unwrap();
+    assert_eq!(files.record::<Demo>().unwrap(), Some(another()));
+}
+
 // --- a record is trusted only as private as publish makes it ---
 
 /// What the mode of a record file or its directory refused is, in the error.
