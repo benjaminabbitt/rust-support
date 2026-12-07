@@ -17,8 +17,10 @@ use tonic_health::pb::health_client::HealthClient;
 use tonic_health::pb::HealthCheckRequest;
 
 use crate::probe::{
-    call, identity, nobody_answers, serve, serve_with, token, until_refused, World, BOUND, LOOPBACK,
+    call, identity, nobody_answers, serve, serve_with, token, until_refused, World, BOUND,
+    LOOPBACK, STREAM_GAP,
 };
+use http_body_util::BodyExt;
 use local_record::{PublicCert, TlsIdentity};
 
 use crate::{Limits, LocalServer, ServeError, ServingStatus};
@@ -454,6 +456,62 @@ async fn test_a_call_held_in_its_handler_is_cut_at_the_request_timeout() {
     .expect("a response, not a broken connection");
     assert_eq!(cut.status.as_deref(), Some("1"), "CANCELLED: {cut:?}");
     assert!(started.elapsed() >= Duration::from_millis(300));
+}
+
+/// The request timeout bounds a streaming call only until its response
+/// headers: a stream whose trailers arrive after the timeout is delivered,
+/// and a unary call held as long is cut (above).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_streaming_call_is_timed_until_its_headers_not_over_its_stream() {
+    let timeout = Duration::from_millis(300);
+    assert!(STREAM_GAP > timeout * 2, "the stream outlives the timeout");
+    let world = serve_with(Limits {
+        request_timeout: timeout,
+        ..Limits::default()
+    })
+    .await;
+    let channel = world.channel().await;
+    let request = tonic::codegen::http::Request::post("/probe.Probe/Stream")
+        .header("content-type", "application/grpc")
+        .header("te", "trailers")
+        .header("authorization", world.bearer())
+        .body(tonic::body::Body::empty())
+        .unwrap();
+    let started = Instant::now();
+    let response = tokio::time::timeout(BOUND, tower::ServiceExt::oneshot(channel, request))
+        .await
+        .expect("the headers arrive")
+        .expect("a response");
+    assert_eq!(response.status(), 200);
+    let collected = tokio::time::timeout(BOUND, response.into_body().collect())
+        .await
+        .expect("the stream ends")
+        .expect("the stream is delivered whole");
+    assert!(started.elapsed() >= STREAM_GAP, "the trailers came early");
+    let trailers = collected.trailers().cloned().expect("trailers");
+    assert_eq!(trailers.get("grpc-status").unwrap(), "0", "{trailers:?}");
+}
+
+/// A server reports the limits it runs with: the ones the builder was given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_server_built_with_limits_reports_them() {
+    let limits = Limits {
+        request_timeout: Duration::from_millis(1234),
+        max_concurrent_streams: std::num::NonZeroU32::new(7).unwrap(),
+        tls_handshake_timeout: Duration::from_millis(567),
+    };
+    let world = serve_with(limits).await;
+    assert_eq!(world.server.as_ref().unwrap().limits(), &limits);
+}
+
+/// A server built without limits reports the defaults.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_server_built_without_limits_reports_the_defaults() {
+    let server = LocalServer::builder(SocketAddr::new(LOOPBACK, 0), identity(), token().digest())
+        .serve()
+        .await
+        .expect("the server starts");
+    assert_eq!(server.limits(), &Limits::default());
 }
 
 /// The cap on one connection's streams is HTTP/2's own setting, which the

@@ -21,7 +21,11 @@
 //!   of each service).
 //! - **Limits** ([`Limits`]): a request timeout, a cap on the streams of one
 //!   connection and a TLS handshake timeout. Handshakes run concurrently, so a
-//!   peer that never handshakes delays no other.
+//!   peer that never handshakes delays no other. [`LocalServer::limits`]
+//!   reports the limits a running server serves with. The request timeout
+//!   bounds a unary call whole, but a streaming call only until its response
+//!   headers: a stream that has answered its headers is not cut at the
+//!   timeout, however long it then runs.
 //! - **Stopping.** [`LocalServer::stop_within`] stops accepting at once, gives
 //!   the calls open `grace` to finish, then ends every connection still open
 //!   (a call still in its handler is cut), and returns only once the copies of
@@ -160,6 +164,7 @@ impl ServerBuilder {
             switch,
             ended,
             live,
+            limits: self.limits,
         })
     }
 }
@@ -175,6 +180,9 @@ pub struct LocalServer {
     switch: Switch,
     ended: oneshot::Receiver<Result<(), String>>,
     live: Arc<Live>,
+    /// The limits the server was configured with in `serve`, the one value it
+    /// runs on.
+    limits: Limits,
 }
 
 impl LocalServer {
@@ -194,6 +202,13 @@ impl LocalServer {
     /// system gave when it was 0.
     pub fn local_addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    /// The limits the server runs with: those given to
+    /// [`ServerBuilder::limits`], else [`Limits::default`]. For a consumer to
+    /// test that the limits it asked for took effect.
+    pub fn limits(&self) -> &Limits {
+        &self.limits
     }
 
     /// The handle on the `grpc.health.v1` service, to say whether each

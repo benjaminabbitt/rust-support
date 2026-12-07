@@ -36,9 +36,14 @@ pub struct Shared {
     pub release: Notify,
 }
 
-/// A service named `$service` with three methods: `Echo` answers at once,
+/// How long `Stream` waits between its headers and its trailers, and so how
+/// long a streaming call outlives the headers it answered at once.
+pub const STREAM_GAP: Duration = Duration::from_millis(900);
+
+/// A service named `$service` with four methods: `Echo` answers at once,
 /// `Hold` says it arrived and answers once released, `Hang` says it arrived
-/// and never answers. Any other method is UNIMPLEMENTED.
+/// and never answers, `Stream` answers its headers at once and its trailers
+/// [`STREAM_GAP`] later. Any other method is UNIMPLEMENTED.
 macro_rules! probe {
     ($name:ident, $service:literal) => {
         #[derive(Clone)]
@@ -85,8 +90,29 @@ async fn answer(shared: Arc<Shared>, path: String) -> Result<Response<Body>, Inf
             std::future::pending::<()>().await;
             ok()
         }
+        Some("Stream") => Ok(slow_stream()),
         _ => Ok(tonic::Status::unimplemented("").into_http::<Body>()),
     }
+}
+
+/// An OK response whose headers go at once and whose trailers, which end
+/// the call, come [`STREAM_GAP`] later.
+fn slow_stream() -> Response<Body> {
+    use tonic::codegen::Bytes;
+
+    let trailers = async {
+        tokio::time::sleep(STREAM_GAP).await;
+        let mut trailers = tonic::codegen::http::HeaderMap::new();
+        trailers.insert("grpc-status", "0".parse().unwrap());
+        Some(Ok::<_, Infallible>(trailers))
+    };
+    let body =
+        http_body_util::Full::new(Bytes::from_static(&[0, 0, 0, 0, 0])).with_trailers(trailers);
+    let mut response = Response::new(Body::new(body));
+    response
+        .headers_mut()
+        .insert("content-type", "application/grpc".parse().unwrap());
+    response
 }
 
 /// A minted identity, a bearer, and a server of `Probe` and `Other` serving
