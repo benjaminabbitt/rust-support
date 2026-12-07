@@ -17,6 +17,13 @@ pub enum InstanceError {
     /// The record could not be written (its directory made private, its
     /// atomic write).
     Publish { path: String, ext_err_txt: String },
+    /// The record file's mode is wider than `0600` (`mode`: its permission
+    /// bits in octal, as `ls` and `chmod` write them): not a file this
+    /// instance's owner alone could have written, so it is not read.
+    RecordFileMode { path: String, mode: String },
+    /// The record's directory's mode is wider than `0700` (`mode`: octal):
+    /// others could have replaced the record, so it is not read.
+    RecordDirMode { path: String, mode: String },
 }
 
 /// Why the single-instance lock was not taken.
@@ -45,6 +52,10 @@ impl Diagnostic for InstanceError {
             InstanceError::SameName { .. } => coded_diagnostic::code!("same-name"),
             InstanceError::RelativeDir { .. } => coded_diagnostic::code!("relative-dir"),
             InstanceError::Publish { .. } => coded_diagnostic::code!("publish"),
+            InstanceError::RecordFileMode { .. } => {
+                coded_diagnostic::code!("record-file-mode")
+            }
+            InstanceError::RecordDirMode { .. } => coded_diagnostic::code!("record-dir-mode"),
         }
     }
 
@@ -57,6 +68,11 @@ impl Diagnostic for InstanceError {
             InstanceError::Publish { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+            InstanceError::RecordFileMode { path, mode }
+            | InstanceError::RecordDirMode { path, mode } => vec![
+                ("path", path.as_str().into()),
+                ("mode", mode.as_str().into()),
             ],
         }
     }
@@ -124,6 +140,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(InstanceError::Publish {
             path: "/home/u/.demo/run/instance.record".to_string(),
             ext_err_txt: "Permission denied (os error 13)".to_string(),
+        }),
+        Box::new(InstanceError::RecordFileMode {
+            path: "/home/u/.demo/run/instance.record".to_string(),
+            mode: "644".to_string(),
+        }),
+        Box::new(InstanceError::RecordDirMode {
+            path: "/home/u/.demo/run".to_string(),
+            mode: "755".to_string(),
         }),
         Box::new(Unheld::Held { lock: lock() }),
         Box::new(Unheld::Failed {

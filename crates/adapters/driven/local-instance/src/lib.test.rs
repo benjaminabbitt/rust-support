@@ -91,7 +91,7 @@ fn mode_of(fs: &dyn Fs, path: &Path) -> u32 {
 /// Put `bytes` at `path` with `mode`, as another tool or an older install
 /// would have left them.
 fn put(fs: &dyn Fs, path: &Path, bytes: &[u8], mode: u32) {
-    fs.create_dir_all(path.parent().unwrap(), Mode::DIR)
+    fs.create_dir_all(path.parent().unwrap(), Mode::from_bits(0o700))
         .unwrap();
     fs.write_atomic(path, bytes, Perms::Exact(Mode::from_bits(mode)))
         .unwrap();
@@ -320,12 +320,12 @@ fn test_an_instance_attends_the_lock_its_supervisor_holds_without_taking_it() {
 #[test]
 fn test_a_published_record_is_read_back() {
     let (files, _fs) = files();
-    assert_eq!(files.record::<Demo>(), None);
+    assert_eq!(files.record::<Demo>().unwrap(), None);
     files.publish(&sample()).unwrap();
-    assert_eq!(files.record::<Demo>(), Some(sample()));
+    assert_eq!(files.record::<Demo>().unwrap(), Some(sample()));
     files.publish(&another()).unwrap();
     assert_eq!(
-        files.record::<Demo>(),
+        files.record::<Demo>().unwrap(),
         Some(another()),
         "a new record replaces the old"
     );
@@ -355,7 +355,7 @@ fn test_publishing_narrows_a_wider_record_file_to_owner_only() {
     assert_eq!(mode_of(&*fs, &files.record_path()), 0o644);
     files.publish(&sample()).unwrap();
     assert_eq!(mode_of(&*fs, &files.record_path()), 0o600);
-    assert_eq!(files.record::<Demo>(), Some(sample()));
+    assert_eq!(files.record::<Demo>().unwrap(), Some(sample()));
 }
 
 /// The lock may have made the directory first, with a wider mode, or an older
@@ -411,14 +411,18 @@ fn test_a_record_that_cannot_be_published_is_a_typed_error() {
 fn test_a_record_file_that_is_garbled_or_cut_short_is_none() {
     let (files, fs) = files();
     put(&*fs, &files.record_path(), b"not a record", 0o600);
-    assert_eq!(files.record::<Demo>(), None, "garbled");
+    assert_eq!(files.record::<Demo>().unwrap(), None, "garbled");
     let whole = sample().encode();
     put(&*fs, &files.record_path(), &whole[..whole.len() / 2], 0o600);
-    assert_eq!(files.record::<Demo>(), None, "cut short");
+    assert_eq!(files.record::<Demo>().unwrap(), None, "cut short");
     put(&*fs, &files.record_path(), b"", 0o600);
-    assert_eq!(files.record::<Demo>(), None, "empty");
+    assert_eq!(files.record::<Demo>().unwrap(), None, "empty");
     files.publish(&sample()).unwrap();
-    assert_eq!(files.record::<Demo>(), Some(sample()), "a real one is read");
+    assert_eq!(
+        files.record::<Demo>().unwrap(),
+        Some(sample()),
+        "a real one is read"
+    );
 }
 
 #[test]
@@ -427,7 +431,7 @@ fn test_a_record_that_cannot_be_opened_is_none() {
     // A directory where the record file should be.
     fs.create_dir_all(&files.record_path(), Mode::from_bits(0o700))
         .unwrap();
-    assert_eq!(files.record::<Demo>(), None);
+    assert_eq!(files.record::<Demo>().unwrap(), None);
 }
 
 // An instance that exits takes its own advertisement down, and never one
@@ -437,12 +441,20 @@ fn test_withdrawing_your_own_record_leaves_another_holders_alone() {
     let (files, _fs) = files();
     files.publish(&sample()).unwrap();
     files.withdraw_own(&another());
-    assert_eq!(files.record::<Demo>(), Some(sample()), "another's is left");
-    files.withdraw_own(&sample());
-    assert_eq!(files.record::<Demo>(), None, "its own is withdrawn");
+    assert_eq!(
+        files.record::<Demo>().unwrap(),
+        Some(sample()),
+        "another's is left"
+    );
     files.withdraw_own(&sample());
     assert_eq!(
-        files.record::<Demo>(),
+        files.record::<Demo>().unwrap(),
+        None,
+        "its own is withdrawn"
+    );
+    files.withdraw_own(&sample());
+    assert_eq!(
+        files.record::<Demo>().unwrap(),
         None,
         "nothing to withdraw is nothing done"
     );
@@ -454,6 +466,103 @@ fn test_withdrawing_never_removes_a_record_that_is_not_one() {
     put(&*fs, &files.record_path(), b"someone else's file", 0o600);
     files.withdraw_own(&sample());
     assert!(fs.exists(&files.record_path()).unwrap());
+}
+
+// --- a record is trusted only as private as publish makes it ---
+
+/// What the mode of a record file or its directory refused is, in the error.
+fn refused_mode(err: InstanceError) -> (&'static str, String, String) {
+    match err {
+        InstanceError::RecordFileMode { path, mode } => ("file", path, mode),
+        InstanceError::RecordDirMode { path, mode } => ("dir", path, mode),
+        other => panic!("not a mode refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn test_a_record_file_wider_than_0600_is_refused_not_read() {
+    if !unix() {
+        return;
+    }
+    let (files, fs) = files();
+    for wide in [0o644, 0o640, 0o604, 0o660, 0o666, 0o700, 0o601] {
+        put(&*fs, &files.record_path(), &sample().encode(), wide);
+        let err = files.record::<Demo>().expect_err(&format!("{wide:o}"));
+        assert_eq!(
+            refused_mode(err),
+            (
+                "file",
+                files.record_path().display().to_string(),
+                format!("{wide:o}")
+            )
+        );
+    }
+}
+
+#[test]
+fn test_a_record_file_of_0600_or_narrower_is_read() {
+    if !unix() {
+        return;
+    }
+    let (files, fs) = files();
+    for narrow in [0o600, 0o400] {
+        put(&*fs, &files.record_path(), &sample().encode(), narrow);
+        assert_eq!(
+            files.record::<Demo>().unwrap(),
+            Some(sample()),
+            "{narrow:o}"
+        );
+    }
+}
+
+#[test]
+fn test_a_directory_wider_than_0700_refuses_its_record() {
+    if !unix() {
+        return;
+    }
+    let (files, fs) = files();
+    files.publish(&sample()).unwrap();
+    for wide in [0o755, 0o750, 0o705, 0o770, 0o777] {
+        fs.set_permissions(files.dir(), Mode::from_bits(wide))
+            .unwrap();
+        let err = files.record::<Demo>().expect_err(&format!("{wide:o}"));
+        assert_eq!(
+            refused_mode(err),
+            (
+                "dir",
+                files.dir().display().to_string(),
+                format!("{wide:o}")
+            )
+        );
+    }
+    fs.set_permissions(files.dir(), Mode::from_bits(0o700))
+        .unwrap();
+    assert_eq!(files.record::<Demo>().unwrap(), Some(sample()));
+}
+
+#[test]
+fn test_no_record_file_is_none_whatever_its_directory() {
+    if !unix() {
+        return;
+    }
+    let (files, fs) = files();
+    fs.create_dir_all(files.dir(), Mode::DIR).unwrap();
+    fs.set_permissions(files.dir(), Mode::DIR).unwrap();
+    assert_eq!(files.record::<Demo>().unwrap(), None);
+}
+
+/// A refused record is never withdrawn as "own", and never answers
+/// `silent_holder`: it is not read.
+#[test]
+fn test_a_refused_record_is_neither_withdrawn_nor_a_silent_holder() {
+    if !unix() {
+        return;
+    }
+    let (files, fs) = files();
+    put(&*fs, &files.record_path(), &sample().encode(), 0o644);
+    files.withdraw_own(&sample());
+    assert!(fs.exists(&files.record_path()).unwrap());
+    assert_eq!(files.silent_holder::<Demo>(|_| false), None);
 }
 
 // --- stale records ---
@@ -468,7 +577,7 @@ fn test_a_killed_instances_stale_record_is_replaced_by_the_next_instance() {
     let dead = sample();
     files.publish(&dead).unwrap();
     assert_eq!(
-        files.record::<Demo>(),
+        files.record::<Demo>().unwrap(),
         Some(dead.clone()),
         "still read: nothing here can tell it is stale"
     );
@@ -481,15 +590,15 @@ fn test_a_killed_instances_stale_record_is_replaced_by_the_next_instance() {
         .take_instance(Duration::ZERO)
         .expect("the lock is free to take");
     assert_eq!(
-        files.record::<Demo>(),
+        files.record::<Demo>().unwrap(),
         Some(dead.clone()),
         "taking the lock removes nothing"
     );
     files.publish(&another()).unwrap();
-    assert_eq!(files.record::<Demo>(), Some(another()));
+    assert_eq!(files.record::<Demo>().unwrap(), Some(another()));
     files.withdraw_own(&dead);
     assert_eq!(
-        files.record::<Demo>(),
+        files.record::<Demo>().unwrap(),
         Some(another()),
         "the dead one's withdrawal leaves the new alone"
     );

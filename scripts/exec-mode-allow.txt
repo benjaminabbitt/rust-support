@@ -7,3 +7,6 @@ crates/adapters/driven/fixture-program/src/lib.test.rs | Perms::Exact(Mode::from
 crates/adapters/driven/run-within/src/lib.test.rs | file_system::Open::Create(Mode::from_bits(0o755)) | the forced-ETXTBSY test of run_within: the script is written executable on purpose, to be refused
 crates/adapters/driven/file-system/src/lib.test.rs | .set_permissions(&path, Mode::from_bits(0o610)) | the mode is the point: a file with any execute bit reads back executable; never run
 crates/adapters/driven/tidemark-files/src/files.test.rs | Mode::from_bits(0o500) | a directory made read-and-enter only, so the backup cannot be created beside the file; the execute bit is the directory search bit, never a program
+crates/adapters/driven/local-instance/src/lib.test.rs | for wide in [0o644, 0o640, 0o604, 0o660, 0o666, 0o700, 0o601] | the mode is the point: a record file wider than 0600 is refused; a data file, never run
+crates/adapters/driven/local-instance/src/lib.test.rs | for wide in [0o755, 0o750, 0o705, 0o770, 0o777] | the mode is the point: a directory wider than 0700 refuses its record; the execute bit is the directory search bit, never a program
+crates/adapters/driven/local-instance/src/lib.test.rs | fs.set_permissions(files.dir(), Mode::from_bits(0o700)) | a directory narrowed back to owner-only; the execute bit is the directory search bit, never a program

@@ -34,6 +34,22 @@ could not publish the record at { $path }: { $ext_err_txt }
 
 Args: `ext_err_txt`, `path`.
 
+## local-instance-record-dir-mode
+
+```fluent
+the directory { $path } has mode { $mode }, wider than 700: another user may have replaced the record in it, so it is not read; run chmod 700 on it
+```
+
+Args: `mode`, `path`.
+
+## local-instance-record-file-mode
+
+```fluent
+the record file { $path } has mode { $mode }, wider than 600: another user may have written it, so it is not read; remove it or run chmod 600 on it
+```
+
+Args: `mode`, `path`.
+
 ## local-instance-relative-dir
 
 ```fluent

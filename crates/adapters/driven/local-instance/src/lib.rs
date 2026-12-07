@@ -215,16 +215,45 @@ impl InstanceFiles {
     }
 
     /// What the record file says, if it says it: none for no file, an
-    /// unreadable one and bytes that are not a record.
-    pub fn record<X: RecordExtra>(&self) -> Option<Record<X>> {
-        Record::decode(&self.fs.read(&self.record).ok()?)
+    /// unreadable one and bytes that are not a record. The record holds the
+    /// bearer, so a file this instance's owner alone could not have written
+    /// is refused, not read: [`InstanceError::RecordFileMode`] for a file
+    /// wider than `0600` and [`InstanceError::RecordDirMode`] for a directory
+    /// wider than `0700`. Where there are no mode bits (Windows) nothing is
+    /// refused here.
+    pub fn record<X: RecordExtra>(&self) -> Result<Option<Record<X>>, InstanceError> {
+        let file = match self.fs.metadata(&self.record) {
+            Ok(file) if file.kind == file_system::Kind::File => file,
+            _ => return Ok(None),
+        };
+        if let Some(mode) = self.fs.metadata(&self.dir).ok().and_then(|m| m.mode) {
+            if mode.bits() & !0o700 != 0 {
+                return Err(InstanceError::RecordDirMode {
+                    path: self.dir.display().to_string(),
+                    mode: format!("{:o}", mode.bits() & 0o777),
+                });
+            }
+        }
+        if let Some(mode) = file.mode {
+            if mode.bits() & !0o600 != 0 {
+                return Err(InstanceError::RecordFileMode {
+                    path: self.record.display().to_string(),
+                    mode: format!("{:o}", mode.bits() & 0o777),
+                });
+            }
+        }
+        Ok(self
+            .fs
+            .read(&self.record)
+            .ok()
+            .and_then(|bytes| Record::decode(&bytes)))
     }
 
     /// Withdraw the record only while it is still `own`: an instance whose
     /// file another instance's replaced leaves that one's alone. Nothing to
     /// withdraw is nothing done.
     pub fn withdraw_own<X: RecordExtra + PartialEq>(&self, own: &Record<X>) {
-        if self.record::<X>().as_ref() == Some(own) {
+        if self.record::<X>().ok().flatten().as_ref() == Some(own) {
             let _ = self.fs.remove_file(&self.record);
         }
     }
@@ -238,7 +267,7 @@ impl InstanceFiles {
         &self,
         answers: impl Fn(&Record<X>) -> bool,
     ) -> Option<Record<X>> {
-        let found = self.record::<X>()?;
+        let found = self.record::<X>().ok()??;
         if answers(&found) {
             return None;
         }
