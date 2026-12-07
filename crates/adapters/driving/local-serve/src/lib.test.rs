@@ -88,22 +88,66 @@ async fn test_a_wrong_missing_or_malformed_bearer_gets_a_bare_unauthenticated() 
     );
 }
 
+// The standard liveness probe is open: a client that has no token (a probe
+// of whether anything serves) is told SERVING once the server is bound, and
+// told it by every service name the reporter holds. Every other call is still
+// refused (see the gate's tests, and the wrong-bearer test above).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_the_health_service_is_gated_like_every_other_and_serving_once_bound() {
+async fn test_a_health_probe_without_a_token_is_serving_once_bound() {
     let world = serve().await;
     let channel = world.channel().await;
-    let refused = HealthClient::new(channel.clone())
+    let bare = HealthClient::new(channel.clone())
         .check(check(""))
         .await
-        .expect_err("health needs the bearer too");
-    assert_eq!(refused.code(), tonic::Code::Unauthenticated);
-    assert_eq!(refused.message(), "", "a bare refusal");
+        .expect("a bare health probe is answered")
+        .into_inner();
+    assert_eq!(bare.status(), Wire::Serving);
     let served = health_client(&world, channel)
         .check(check(""))
         .await
         .expect("health with the bearer")
         .into_inner();
     assert_eq!(served.status(), Wire::Serving);
+}
+
+// What a bare health probe sees is what the reporter says: the status of a
+// named service follows the handle, and an unknown service is NOT_FOUND.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_bare_health_probe_sees_the_status_the_handle_set() {
+    let world = serve().await;
+    let channel = world.channel().await;
+    let reporter = world.server.as_ref().unwrap().health();
+    reporter
+        .set_service_status("probe.Probe", ServingStatus::NotServing)
+        .await;
+    let mut bare = HealthClient::new(channel);
+    assert_eq!(
+        bare.check(check("probe.Probe"))
+            .await
+            .unwrap()
+            .into_inner()
+            .status(),
+        Wire::NotServing
+    );
+    assert_eq!(
+        bare.check(check("no.Such"))
+            .await
+            .expect_err("unknown")
+            .code(),
+        tonic::Code::NotFound
+    );
+}
+
+// Only the health probe is open: a call to any other method, with no token, is
+// still the bare UNAUTHENTICATED, health being bound or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_another_call_without_a_token_is_still_unauthenticated_beside_the_open_probe() {
+    let world = serve().await;
+    let channel = world.channel().await;
+    let bare_health = HealthClient::new(channel.clone()).check(check("")).await;
+    assert!(bare_health.is_ok());
+    let reply = call(&channel, "/probe.Probe/Echo", None).await.unwrap();
+    assert_eq!(reply.status.as_deref(), Some("16"), "{reply:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

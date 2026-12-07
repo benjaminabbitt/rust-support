@@ -13,6 +13,8 @@ use bearer_token::TokenDigest;
 /// - The request must carry exactly one `authorization` header, `Bearer <64
 ///   lowercase hex digits>` ([`bearer_token::parse_authorization`]), whose
 ///   token hashes to the digest, compared in constant time.
+/// - The standard health service's two methods (`Check`, `Watch`) are the one
+///   exception: they reach the service with or without a bearer.
 /// - Every other request (no header, a second header, another scheme, a
 ///   malformed or wrong token) is answered by the layer itself, never
 ///   reaching the service, with the same bare UNAUTHENTICATED: a trailers-only
@@ -42,6 +44,15 @@ impl<S> tower::Layer<S> for BearerLayer {
     }
 }
 
+/// The two methods of the standard health service, the only paths the gate
+/// lets through without a bearer: whether anything serves is the question of
+/// a client that has no credential yet, and the answer (a status per service
+/// name) names nothing a caller could not learn by dialing.
+const OPEN_PATHS: [&str; 2] = [
+    "/grpc.health.v1.Health/Check",
+    "/grpc.health.v1.Health/Watch",
+];
+
 /// A service behind the bearer gate.
 #[derive(Clone)]
 pub struct BearerService<S> {
@@ -64,6 +75,11 @@ where
     }
 
     fn call(&mut self, request: Request<Body>) -> Self::Future {
+        if OPEN_PATHS.contains(&request.uri().path()) {
+            let clone = self.inner.clone();
+            let mut inner = std::mem::replace(&mut self.inner, clone);
+            return Box::pin(inner.call(request));
+        }
         let mut values = request
             .headers()
             .get_all(bearer_token::AUTHORIZATION_HEADER)

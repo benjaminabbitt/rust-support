@@ -8,14 +8,16 @@
 //! - **TLS only.** The server's own certificate ([`TlsIdentity`]) is
 //!   presented and a client pins it as its sole trust root; there is no mutual
 //!   TLS and no plaintext: a client that does not speak TLS gets no answer.
-//! - **One bearer, one gate, in front of everything.** Every request to every
-//!   service (the health service and a path no service answers included)
+//! - **One bearer, one gate, in front of everything but the health probe.**
+//!   Every request to every service (a path no service answers included)
 //!   passes the [`BearerLayer`] first: without the bearer it gets a bare
 //!   UNAUTHENTICATED that says nothing of why. Services check no credential
-//!   of their own.
+//!   of their own. The one exception is the standard `grpc.health.v1.Health`
+//!   service (`Check` and `Watch`): the liveness probe of every listener of
+//!   the family is answered to a caller with no token.
 //! - **Services of any type.** [`ServerBuilder::add_service`] takes any
 //!   generated tonic service; the standard `grpc.health.v1` service is always
-//!   beside them, SERVING once bound ([`LocalServer::health`] sets the status
+//!   beside them (open, as above), SERVING once bound ([`LocalServer::health`] sets the status
 //!   of each service).
 //! - **Limits** ([`Limits`]): a request timeout, a cap on the streams of one
 //!   connection and a TLS handshake timeout. Handshakes run concurrently, so a

@@ -235,3 +235,55 @@ async fn test_the_gate_is_ready_when_the_service_behind_it_is() {
     service.ready().await.unwrap();
     assert_eq!(polls.load(Ordering::SeqCst), 2, "asked until it said yes");
 }
+
+/// A call to `path` with no `authorization` at all.
+fn bare(path: &str) -> Request<Body> {
+    Request::post(path)
+        .header("content-type", "application/grpc")
+        .body(Body::empty())
+        .unwrap()
+}
+
+// The standard health service is open to a caller with no token: its two
+// methods reach the service. Nothing else is.
+#[tokio::test]
+async fn test_a_health_method_without_a_token_reaches_the_service() {
+    for path in [
+        "/grpc.health.v1.Health/Check",
+        "/grpc.health.v1.Health/Watch",
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (status, headers, _) = reply(gated(&calls), bare(path)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers.get("x-inner").unwrap(), "yes", "{path}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "{path}");
+    }
+}
+
+// What looks like the health service but is not it, and the service with no
+// method, are refused like any other.
+#[tokio::test]
+async fn test_a_path_near_the_health_service_is_still_gated() {
+    for path in [
+        "/grpc.health.v1.HealthX/Check",
+        "/grpc.health.v1.Health",
+        "/grpc.health.v1.Healthy/Check",
+        "/x/grpc.health.v1.Health/Check",
+        "/grpc.health.v1.Health//Check",
+        "/GRPC.health.v1.Health/Check",
+        "/probe.Probe/Echo",
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (status, _, _) = reply(gated(&calls), bare(path)).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{path}: a trailers-only gRPC answer"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "{path}: it did not reach the service"
+        );
+    }
+}
