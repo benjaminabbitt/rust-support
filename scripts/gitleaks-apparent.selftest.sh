@@ -45,7 +45,10 @@ expect_clean() { # name, line
 
 expect_rule anthropic-oauth apparent-anthropic-key "t = \"sk${A:--}ant-oat01-fixture\""
 expect_rule anthropic-api apparent-anthropic-key "t = \"sk${A:--}ant-api03-fixture-not-real\""
-expect_rule anthropic-short apparent-anthropic-key "t = \"sk${A:--}ant-secret\""
+expect_rule anthropic-short apparent-anthropic-key "t = \"sk${A:--}ant-secret99\""
+expect_rule anthropic-body-8 apparent-anthropic-key "t = \"sk${A:--}ant-abcd1234\""
+expect_rule github-body-8 apparent-github-token "t = \"ghp${A:-_}abcd1234\""
+expect_rule slack-body-8 apparent-slack-token "t = \"xo${A:-x}b-abcd1234\""
 expect_rule openai apparent-openai-key "t = \"sk${A:--}planted-value\""
 expect_rule openai-project apparent-openai-key "t = \"sk${A:--}proj-Zx9Qw3Lm7Rt2\""
 expect_rule github-pat apparent-github-token "t = \"ghp${A:-_}sekrit0123456789\""
@@ -62,6 +65,16 @@ expect_rule private-key-rsa apparent-private-key "-----BEGIN RSA PRI${A:-V}ATE K
 
 expect_clean allowed "t = \"sk${A:--}ant-oat01-fixture\" # gitleaks:allow"
 expect_clean prose "the sk${A:--}ant- prefix, the ghp${A:-_} prefix and AKI${A:-A} keys"
+# A bare mask or a prefix with less than a body (8 token characters) is prose,
+# not a token-shaped string: the vendor prefix alone never matches.
+expect_clean mask-anthropic-oauth "a token looks like sk${A:--}ant-oat01-… in the docs"
+expect_clean mask-anthropic-api "export KEY=sk${A:--}ant-api03-…"
+expect_clean mask-github "a token looks like ghp${A:-_}… in the docs"
+expect_clean mask-slack "a token looks like xo${A:-x}b-… in the docs"
+expect_clean mask-openai "a key looks like sk${A:--}… in the docs"
+expect_clean body-7-anthropic "t = \"sk${A:--}ant-1234567\""
+expect_clean body-7-github "t = \"ghp${A:-_}1234567\""
+expect_clean body-7-slack "t = \"xo${A:-x}b-1234567\""
 expect_clean words "a risk-free task-based disk-backed ASIAN market"
 
 echo "ok   gitleaks-apparent selftest"
