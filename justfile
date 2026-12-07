@@ -90,6 +90,7 @@ lint: lint-vocab lint-os lint-fixtures selftest-gate-kit lint-arch check-wasm-co
     {{TOP}}/scripts/output-budget.selftest.sh
     {{TOP}}/scripts/arch-gates.selftest.sh
     {{TOP}}/scripts/mutants-judge.selftest.sh
+    {{TOP}}/scripts/gitleaks-apparent.selftest.sh
     # Clippy reads only the nearest clippy.toml, so the core's repeats the
     # root's nesting threshold and every entry of the OS and filesystem rule.
     {{TOP}}/scripts/clippy-sync-check.sh {{TOP}}/crates/core/clippy.toml {{TOP}}/templates/clippy-disallowed.toml
