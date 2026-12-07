@@ -225,3 +225,21 @@ fn test_a_value_that_is_not_bearer_and_one_token_is_refused() {
         );
     }
 }
+
+/// `==` on a token is `subtle`'s constant-time comparison: the type implements
+/// `ConstantTimeEq`, and `==` is exactly its answer for equal tokens and for
+/// tokens that differ in any one bit (the first byte, the last, every bit).
+#[test]
+fn test_token_equality_is_the_constant_time_comparison() {
+    use subtle::ConstantTimeEq;
+    assert!(bool::from(token(7).ct_eq(&token(7))));
+    assert!(token(7) == token(7));
+    for at in [0usize, 15, 31] {
+        for bit in 0..8 {
+            let (a, b) = (token(0), flipped(at, bit));
+            assert!(!bool::from(a.ct_eq(&b)), "byte {at} bit {bit}");
+            assert!(a != b, "byte {at} bit {bit}");
+            assert_eq!(a == b, bool::from(a.ct_eq(&b)));
+        }
+    }
+}

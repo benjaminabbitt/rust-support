@@ -31,8 +31,26 @@ pub const AUTHORIZATION_HEADER: &str = "authorization";
 pub const AUTHORIZATION_SCHEME: &str = "Bearer";
 
 /// A bearer token: 256 bits, shown to nobody. Its `Debug` is redacted.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Token([u8; 32]);
+
+/// Equality of two tokens is compared in constant time: how long it takes
+/// never says how many bytes agreed. `==` is this comparison; there is no
+/// other.
+impl subtle::ConstantTimeEq for Token {
+    fn ct_eq(&self, other: &Token) -> subtle::Choice {
+        self.0.ct_eq(&other.0)
+    }
+}
+
+impl PartialEq for Token {
+    fn eq(&self, other: &Token) -> bool {
+        use subtle::ConstantTimeEq;
+        self.ct_eq(other).into()
+    }
+}
+
+impl Eq for Token {}
 
 impl Token {
     /// The token of these 32 bytes, which the caller drew from its own
