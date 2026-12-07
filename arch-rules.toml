@@ -5,8 +5,9 @@ layout = "crates"
 [classes]
 # The platform seams, the driven adapters everything that touches the OS or
 # the filesystem goes through: `os` (what differs between operating
-# systems) and `file-system` (the filesystem seam over it).
-platform = ["os", "file-system"]
+# systems), `file-system` (the filesystem seam over it) and `file-lock`
+# (advisory locks, taken through both).
+platform = ["os", "file-system", "file-lock"]
 # The driving edge's shared presentation crate: domain-free, what the CLI
 # shims write through.
 presentation = ["presentation"]

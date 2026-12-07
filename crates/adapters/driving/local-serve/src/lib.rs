@@ -1,0 +1,243 @@
+//! A local transport's server: tonic services over TLS on one loopback
+//! address, for the other processes of the same machine.
+//!
+//! - **Loopback only.** An unspecified address (`0.0.0.0`, `[::]`) and any
+//!   address that is not loopback are refused before anything is bound
+//!   ([`require_loopback`]); a server listens on the one address it is
+//!   given, port 0 asking the system for a free port ([`LocalServer::local_addr`]).
+//! - **TLS only.** The server's own certificate ([`TlsIdentity`]) is
+//!   presented and a client pins it as its sole trust root; there is no mutual
+//!   TLS and no plaintext: a client that does not speak TLS gets no answer.
+//! - **One bearer, one gate, in front of everything.** Every request to every
+//!   service (the health service and a path no service answers included)
+//!   passes the [`BearerLayer`] first: without the bearer it gets a bare
+//!   UNAUTHENTICATED that says nothing of why. Services check no credential
+//!   of their own.
+//! - **Services of any type.** [`ServerBuilder::add_service`] takes any
+//!   generated tonic service; the standard `grpc.health.v1` service is always
+//!   beside them, SERVING once bound ([`LocalServer::health`] sets the status
+//!   of each service).
+//! - **Limits** ([`Limits`]): a request timeout, a cap on the streams of one
+//!   connection and a TLS handshake timeout. Handshakes run concurrently, so a
+//!   peer that never handshakes delays no other.
+//! - **Stopping.** [`LocalServer::stop_within`] stops accepting at once, gives
+//!   the calls open `grace` to finish, then ends every connection still open
+//!   (a call still in its handler is cut), and returns only once every copy of
+//!   the services is released: a program that closes its store on the return
+//!   finds nothing still using it.
+//!
+//! The server spawns its work on the runtime that awaits
+//! [`ServerBuilder::serve`], and needs a multi-thread runtime (or its own) if a
+//! service blocks.
+
+mod cut;
+mod error;
+mod gate;
+mod limits;
+mod loopback;
+mod track;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bearer_token::TokenDigest;
+use tokio::sync::{oneshot, watch};
+use tokio_stream::StreamExt;
+use tonic::body::Body;
+use tonic::codegen::http::{Request, Response};
+use tonic::codegen::Service;
+use tonic::server::NamedService;
+use tonic::service::RoutesBuilder;
+use tonic::transport::{Identity, Server, ServerTlsConfig};
+
+use crate::cut::{Cuttable, Switch};
+use crate::track::{Live, TrackLayer};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use error::diagnostic_samples;
+pub use error::{ServeError, DOCS, EN_US};
+pub use gate::{BearerLayer, BearerService};
+pub use limits::{
+    Limits, MAX_CONCURRENT_STREAMS, REQUEST_TIMEOUT, STOP_GRACE, TLS_HANDSHAKE_TIMEOUT,
+};
+pub use local_record::TlsIdentity;
+pub use loopback::require_loopback;
+pub use tonic_health::server::HealthReporter;
+pub use tonic_health::ServingStatus;
+
+/// What a server is made of before it serves.
+pub struct ServerBuilder {
+    addr: SocketAddr,
+    identity: TlsIdentity,
+    bearer: TokenDigest,
+    limits: Limits,
+    routes: RoutesBuilder,
+}
+
+impl ServerBuilder {
+    /// Serve with these limits instead of the default ([`Limits::default`]).
+    pub fn limits(mut self, limits: Limits) -> ServerBuilder {
+        self.limits = limits;
+        self
+    }
+
+    /// Serve `service` too, under its own name. Any generated tonic service
+    /// serves; one named like a service already added (or like
+    /// `grpc.health.v1.Health`) is a mistake of the caller's, and the one
+    /// added last answers.
+    pub fn add_service<S>(mut self, service: S) -> ServerBuilder
+    where
+        S: Service<Request<Body>, Response = Response<Body>, Error = std::convert::Infallible>
+            + NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        S::Future: Send + 'static,
+    {
+        self.routes.add_service(service);
+        self
+    }
+
+    /// Bind, and serve: the socket is bound and a client that connects finds
+    /// the server when this returns. [`ServeError::NotLoopback`] for an
+    /// address that is not loopback, [`ServeError::Tls`] for an identity
+    /// that is not usable, [`ServeError::Bind`] for an address that cannot be
+    /// bound; none of them leaves anything listening.
+    pub async fn serve(mut self) -> Result<LocalServer, ServeError> {
+        require_loopback(self.addr)?;
+        let tls = ServerTlsConfig::new()
+            .identity(Identity::from_pem(
+                self.identity.cert_pem(),
+                self.identity.key_pem(),
+            ))
+            .timeout(self.limits.tls_handshake_timeout);
+        let live = Arc::new(Live::default());
+        let mut server = Server::builder()
+            .tls_config(tls)
+            .map_err(|e| ServeError::Tls {
+                ext_err_txt: format!("{e:?}"),
+            })?
+            .timeout(self.limits.request_timeout)
+            .max_concurrent_streams(self.limits.max_concurrent_streams.get())
+            .layer(TrackLayer(Arc::clone(&live)))
+            .layer(BearerLayer::new(self.bearer));
+        let bind = |e: std::io::Error| ServeError::Bind {
+            addr: self.addr.to_string(),
+            ext_err_txt: e.to_string(),
+        };
+        let listener = tokio::net::TcpListener::bind(self.addr)
+            .await
+            .map_err(bind)?;
+        let addr = listener.local_addr().map_err(bind)?;
+        let (health, health_service) = tonic_health::server::health_reporter();
+        health.set_service_status("", ServingStatus::Serving).await;
+        self.routes.add_service(health_service);
+
+        let (switch, flipped) = watch::channel(false);
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener)
+            .map(move |io| io.map(|io| Cuttable::new(io, flipped.clone())));
+        let (stop, stopping) = oneshot::channel::<()>();
+        let (ended_tx, ended) = oneshot::channel();
+        let router = server.add_routes(self.routes.routes());
+        tokio::spawn(async move {
+            let result = router
+                .serve_with_incoming_shutdown(incoming, async {
+                    // Told to stop, or the server dropped: both end the serving.
+                    let _ = stopping.await;
+                })
+                .await;
+            let _ = ended_tx.send(result.map_err(|e| format!("{e:?}")));
+        });
+        Ok(LocalServer {
+            addr,
+            health,
+            stop: Some(stop),
+            switch,
+            ended,
+            live,
+        })
+    }
+}
+
+/// A server that is serving: its socket is bound. Dropping it stops it at
+/// once, calls and all; [`LocalServer::stop`] stops it gracefully.
+pub struct LocalServer {
+    addr: SocketAddr,
+    health: HealthReporter,
+    stop: Option<oneshot::Sender<()>>,
+    /// Dropped with the server, which cuts every connection: a closed switch
+    /// is a cut one ([`cut`]), and nobody is left to hold them.
+    switch: Switch,
+    ended: oneshot::Receiver<Result<(), String>>,
+    live: Arc<Live>,
+}
+
+impl LocalServer {
+    /// A server for the services added, at `addr`, with `identity`, admitting
+    /// the bearer `bearer` is the digest of.
+    pub fn builder(addr: SocketAddr, identity: TlsIdentity, bearer: TokenDigest) -> ServerBuilder {
+        ServerBuilder {
+            addr,
+            identity,
+            bearer,
+            limits: Limits::default(),
+            routes: RoutesBuilder::default(),
+        }
+    }
+
+    /// The address the server is bound to: the one asked for, the port the
+    /// system gave when it was 0.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The handle on the `grpc.health.v1` service, to say whether each
+    /// service is really working. The server as a whole (the empty service
+    /// name) is SERVING once bound.
+    pub fn health(&self) -> HealthReporter {
+        self.health.clone()
+    }
+
+    /// [`LocalServer::stop_within`] [`STOP_GRACE`].
+    pub async fn stop(self) -> Result<(), ServeError> {
+        self.stop_within(STOP_GRACE).await
+    }
+
+    /// Stop serving: no new connection is accepted from this moment, the calls
+    /// open get `grace` to finish, then every connection still open is ended.
+    /// Returns only once every copy of the services is released. A client that
+    /// holds a connection open, idle or in a call that never answers, never
+    /// holds this past `grace` and the moment the cut connections take to end.
+    pub async fn stop_within(mut self, grace: Duration) -> Result<(), ServeError> {
+        let addr = self.addr.to_string();
+        let stopped = |ext_err_txt: String| ServeError::Stop {
+            addr: addr.clone(),
+            ext_err_txt,
+        };
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        let ended = match tokio::time::timeout(grace, &mut self.ended).await {
+            Ok(ended) => ended,
+            Err(_) => {
+                let _ = self.switch.send(true);
+                (&mut self.ended).await
+            }
+        };
+        // The serving ended; the copies of the services that outlive it end.
+        self.live.until_none().await;
+        ended
+            .map_err(|_| stopped("the server ended without saying how".to_string()))?
+            .map_err(stopped)
+    }
+}
+
+#[cfg(test)]
+#[path = "probe.test.rs"]
+mod probe;
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

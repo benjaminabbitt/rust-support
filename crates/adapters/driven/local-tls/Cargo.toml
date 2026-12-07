@@ -1,0 +1,39 @@
+[package]
+name = "local-tls"
+version = "0.1.0"
+description = "A self-signed identity for a local transport, minted with rcgen on ring: ECDSA P-256, server authentication only, an IP address for each address a client dials, a validity window from the instant and the lifetime the caller gives"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+local-record.workspace = true
+# The certificate generator, on ring (never aws-lc).
+rcgen.workspace = true
+# rcgen's own date type.
+time.workspace = true
+
+[dev-dependencies]
+# Rendering catalogs' English (`english_for!`), for the tests that hold it
+# to the expected text, and reading the catalog's messages and variables.
+presentation = { workspace = true, features = ["test-support"] }
+fluent-syntax.workspace = true
+mutants.workspace = true
+# A client's own verifier of a server certificate (the one tonic's client
+# runs), asked at an instant of the test's choosing.
+rustls.workspace = true
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests: their
+# dev-dependency turns it on, and no build of a binary does.
+test-support = []
+
+[lints]
+workspace = true

@@ -1,0 +1,44 @@
+[package]
+name = "local-instance"
+version = "0.1.0"
+description = "The single-instance lock of a local transport's server, and the record it publishes for clients: the lock a serving process holds for its life, the record 0600 in a 0700 directory written atomically, read, and withdrawn only while it is the holder's own"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+# The advisory lock, taken the one way every binary sharing a lock file takes
+# it.
+file-lock.workspace = true
+# Every file and directory goes through the filesystem seam.
+file-system.workspace = true
+local-record.workspace = true
+# The permission modes of the files and the directory.
+os.workspace = true
+
+[dev-dependencies]
+# Rendering catalogs' English (`english_for!`), for the tests that hold it
+# to the expected text, and reading the catalog's messages and variables.
+presentation = { workspace = true, features = ["test-support"] }
+fluent-syntax.workspace = true
+mutants.workspace = true
+bearer-token.workspace = true
+# A filesystem of each test's own, and one that keeps the order of what the
+# code did to it.
+file-system = { workspace = true, features = ["test-support"] }
+os = { workspace = true, features = ["test-support"] }
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests: their
+# dev-dependency turns it on, and no build of a binary does.
+test-support = []
+
+[lints]
+workspace = true

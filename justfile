@@ -19,7 +19,7 @@ import 'templates/fixture-gates.just'
 import 'templates/arch-gates.just'
 
 # What templates/os-gates.just takes from this justfile.
-windows_packages := "-p os -p file-system -p file-lock -p project-dir -p run-within -p process-env -p ply -p fixture-program"
+windows_packages := "-p os -p file-system -p file-lock -p project-dir -p run-within -p process-env -p ply -p fixture-program -p bearer-token -p local-record -p local-instance"
 clippy_template := TOP / "templates/clippy-disallowed.toml"
 # What templates/arch-gates.just takes from this justfile.
 arch_lint := "cargo run -q -p arch-lint --"

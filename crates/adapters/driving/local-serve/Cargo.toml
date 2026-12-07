@@ -1,0 +1,55 @@
+[package]
+name = "local-serve"
+version = "0.1.0"
+description = "A local transport's server: gRPC services over TLS on a loopback address, every request gated on one bearer, the standard health service beside them, limits on requests, streams and handshakes, and a stop that returns once every copy of the services is released"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+# The identity a server serves with: the type the mint makes.
+local-record.workspace = true
+tokio = { workspace = true, features = ["net", "sync", "time"] }
+tokio-stream = { workspace = true, features = ["net"] }
+# The server, TLS on ring (never aws-lc): its TLS acceptor bounds the handshake.
+tonic = { workspace = true, features = ["codegen", "router", "server", "tls-ring"] }
+# The standard `grpc.health.v1` service.
+tonic-health.workspace = true
+# The gate is a layer over every service.
+tower.workspace = true
+
+[dev-dependencies]
+# Rendering catalogs' English (`english_for!`), for the tests that hold it
+# to the expected text, and reading the catalog's messages and variables.
+presentation = { workspace = true, features = ["test-support"] }
+fluent-syntax.workspace = true
+mutants.workspace = true
+# What a client of this server is: the pinned channel and the bearer
+# interceptor, against an identity the mint makes.
+local-dial.workspace = true
+local-tls.workspace = true
+# Raw calls over the pinned channel, and the bodies they answer with.
+http-body-util = "0.1"
+tower = { workspace = true, features = ["util"] }
+tonic = { workspace = true, features = ["channel", "codegen", "router", "server", "tls-ring"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "sync", "time", "io-util"] }
+# A client that speaks TLS and then HTTP/2 by hand, to read the settings the
+# server advertises.
+rustls.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+
+# The build writes the catalog's source under the crate's name
+# (coded_diagnostic::build): no catalog spells its crate's name.
+[build-dependencies]
+coded-diagnostic = { workspace = true, features = ["build"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests: their
+# dev-dependency turns it on, and no build of a binary does.
+test-support = []
+
+[lints]
+workspace = true

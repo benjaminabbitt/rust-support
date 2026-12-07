@@ -47,6 +47,15 @@ occurrence-mint = { path = "crates/root/lib/occurrence-mint" }
 presentation = { path = "crates/adapters/driving/presentation" }
 # A test's scratch directory, for a crate below the file-system seam.
 test-dir = { path = "crates/adapters/driven/test-dir" }
+# The local transport: TLS over loopback to a process on this machine, one
+# bearer, one certificate pinned as the only root, and the single-instance
+# lock and the record a client finds the instance by.
+bearer-token = { path = "crates/core/domain/bearer-token" }
+local-record = { path = "crates/core/domain/local-record" }
+local-tls = { path = "crates/adapters/driven/local-tls" }
+local-dial = { path = "crates/adapters/driven/local-dial" }
+local-instance = { path = "crates/adapters/driven/local-instance" }
+local-serve = { path = "crates/adapters/driving/local-serve" }
 
 # The command-line parser and the serializer the CLI shims read and write with.
 clap = "4.5"
@@ -115,6 +124,24 @@ syn = { version = "2", default-features = false, features = ["full", "parsing", 
 quote = "1"
 proc-macro2 = "1"
 trybuild = "1"
+
+# The local transport's wire and crypto, all on ring (never aws-lc), at the
+# versions its first consumer holds: tonic's server and client (each crate
+# picks its features), the standard `grpc.health.v1` service, tower's layers,
+# the certificate generator, rustls (a test's own verifier of a minted
+# certificate), the bearer's digest and its constant-time comparison, and the
+# record's JSON and base64.
+tonic = { version = "0.14.9", default-features = false }
+tonic-health = { version = "0.14.9", default-features = false }
+tower = { version = "0.5", default-features = false }
+tokio-stream = { version = "0.1", default-features = false }
+rcgen = { version = "0.13.2", default-features = false, features = ["crypto", "pem", "ring"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+# The certificate's dates (rcgen's own type), from the instants a caller gives.
+time = { version = "0.3", default-features = false }
+sha2 = "0.10"
+subtle = "2"
+base64 = "0.22"
 
 # `#[mutants::skip]`, for a mutant judged equivalent.
 mutants = "0.0.4"
