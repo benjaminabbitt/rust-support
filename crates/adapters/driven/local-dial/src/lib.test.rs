@@ -13,7 +13,9 @@ use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tonic_health::pb::health_client::HealthClient;
 use tonic_health::pb::HealthCheckRequest;
 
-use super::{pinned_channel, BearerInterceptor, DialError};
+use super::{pinned_channel, BearerInterceptor, ConnectKind, DialError};
+
+presentation::english_for!(&[crate::EN_US.1]);
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -135,7 +137,16 @@ async fn test_a_client_that_pins_another_certificate_refuses_the_server() {
     let refused = dial(served.addr, &other)
         .await
         .expect_err("another certificate");
-    assert!(matches!(refused, DialError::Connect { .. }), "{refused:?}");
+    assert!(
+        matches!(
+            refused,
+            DialError::Connect {
+                kind: ConnectKind::Rejected,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]
@@ -211,10 +222,37 @@ async fn test_nothing_listening_is_a_connect_error() {
         listener.local_addr().unwrap()
     };
     let refused = dial(free, &identity).await.expect_err("nobody listens");
-    assert!(
-        matches!(&refused, DialError::Connect { endpoint, .. } if *endpoint == url(free)),
-        "{refused:?}"
+    assert_eq!(
+        refused,
+        DialError::Connect {
+            endpoint: url(free),
+            kind: ConnectKind::Refused
+        }
     );
+}
+
+/// What a failed dial renders as holds none of tonic's `Debug` output (its
+/// type names, the operating system's error struct, the address twice): the
+/// message is the catalog's sentence and a word from a bounded set.
+#[tokio::test]
+async fn test_a_failed_dial_renders_without_the_transports_debug_output() {
+    let identity = identity_for(LOOPBACK);
+    let free = {
+        let listener = tokio::net::TcpListener::bind((LOOPBACK, 0)).await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    let refused = dial(free, &identity).await.expect_err("nobody listens");
+    let rendered = refused.english();
+    assert_eq!(
+        rendered,
+        format!(
+            "could not connect to {} with the pinned certificate: refused",
+            url(free)
+        )
+    );
+    for debug in ["tonic", "ConnectError", "Os {", "Custom", "kind:", "code:"] {
+        assert!(!rendered.contains(debug), "{debug}: {rendered}");
+    }
 }
 
 #[tokio::test]
@@ -232,7 +270,16 @@ async fn test_a_server_that_never_answers_the_handshake_is_given_up_on_at_the_co
     .await
     .expect("the dial ends at its own timeout, not the test's bound")
     .expect_err("a handshake nobody answers");
-    assert!(matches!(refused, DialError::Connect { .. }), "{refused:?}");
+    assert!(
+        matches!(
+            refused,
+            DialError::Connect {
+                kind: ConnectKind::Unfinished,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
     assert!(started.elapsed() >= SHORT_CONNECT, "not before the timeout");
     drop(silent);
 }
@@ -333,4 +380,42 @@ async fn test_a_channel_without_the_interceptor_presents_no_bearer() {
         .await
         .unwrap();
     assert_eq!(served.calls.recv().await, Some(None));
+}
+
+/// An error whose cause is another, as the transport's are.
+#[derive(Debug)]
+struct Wrapping(Box<dyn std::error::Error + 'static>);
+
+impl std::fmt::Display for Wrapping {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("wrapping")
+    }
+}
+
+impl std::error::Error for Wrapping {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.0)
+    }
+}
+
+#[test]
+fn test_the_kind_is_read_from_the_operating_systems_error_in_the_chain_of_causes() {
+    use std::io::{Error, ErrorKind};
+    let cases = [
+        (ErrorKind::ConnectionRefused, ConnectKind::Refused),
+        (ErrorKind::ConnectionReset, ConnectKind::Closed),
+        (ErrorKind::ConnectionAborted, ConnectKind::Closed),
+        (ErrorKind::BrokenPipe, ConnectKind::Closed),
+        (ErrorKind::UnexpectedEof, ConnectKind::Closed),
+        (ErrorKind::TimedOut, ConnectKind::TimedOut),
+        (ErrorKind::InvalidData, ConnectKind::Rejected),
+        (ErrorKind::InvalidInput, ConnectKind::Rejected),
+        (ErrorKind::PermissionDenied, ConnectKind::Unfinished),
+    ];
+    for (io, expected) in cases {
+        let chain = Wrapping(Box::new(Wrapping(Box::new(Error::from(io)))));
+        assert_eq!(super::connect_kind(&chain), expected, "{io:?}");
+    }
+    let no_io = Wrapping(Box::new(std::fmt::Error));
+    assert_eq!(super::connect_kind(&no_io), ConnectKind::Unfinished);
 }

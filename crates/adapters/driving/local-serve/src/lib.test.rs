@@ -23,6 +23,8 @@ use local_record::{PublicCert, TlsIdentity};
 
 use crate::{Limits, LocalServer, ServeError, ServingStatus};
 
+presentation::english_for!(&[crate::EN_US.1]);
+
 fn health_client(
     world: &World,
     channel: tonic::transport::Channel,
@@ -320,7 +322,31 @@ async fn test_an_unusable_identity_is_a_typed_error_and_nothing_listens() {
     .await
     .err()
     .expect("refused");
-    assert!(matches!(refused, ServeError::Tls { .. }), "{refused:?}");
+    assert!(matches!(refused, ServeError::Tls), "{refused:?}");
+}
+
+/// What an unusable identity renders as is the catalog's sentence alone: none
+/// of tonic's `Debug` output (its error and its private cause's type names)
+/// and nothing of the key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_an_unusable_identity_renders_without_the_transports_debug_output() {
+    let refused = LocalServer::builder(
+        SocketAddr::new(LOOPBACK, 0),
+        TlsIdentity::new(PublicCert::from_der(vec![0x30, 0x00]).unwrap(), "not a key"),
+        token().digest(),
+    )
+    .serve()
+    .await
+    .err()
+    .expect("refused");
+    let rendered = refused.english();
+    assert_eq!(
+        rendered,
+        "the server's identity cannot be used: its certificate or its private key was not accepted"
+    );
+    for debug in ["tonic", "Transport", "ParseError", "Error(", "not a key"] {
+        assert!(!rendered.contains(debug), "{debug}: {rendered}");
+    }
 }
 
 // --- the limits ---

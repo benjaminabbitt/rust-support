@@ -29,7 +29,7 @@ Args: `addr`, `ext_err_txt`.
 ## local-serve-tls
 
 ```fluent
-the server's identity cannot be used: { $ext_err_txt }
+the server's identity cannot be used: its certificate or its private key was not accepted
 ```
 
-Args: `ext_err_txt`.
+Args: none.

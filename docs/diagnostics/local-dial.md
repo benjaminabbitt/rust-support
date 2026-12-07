@@ -5,10 +5,10 @@ Generated from the crate's en-US catalog by `coded_diagnostic::catalog::page`: c
 ## local-dial-connect
 
 ```fluent
-could not connect to { $endpoint } with the pinned certificate: { $ext_err_txt }
+could not connect to { $endpoint } with the pinned certificate: { $kind }
 ```
 
-Args: `endpoint`, `ext_err_txt`.
+Args: `endpoint`, `kind`.
 
 ## local-dial-endpoint
 

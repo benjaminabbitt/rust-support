@@ -119,9 +119,7 @@ impl ServerBuilder {
         let live = Arc::new(Live::default());
         let mut server = Server::builder()
             .tls_config(tls)
-            .map_err(|e| ServeError::Tls {
-                ext_err_txt: format!("{e:?}"),
-            })?
+            .map_err(|_| ServeError::Tls)?
             .timeout(self.limits.request_timeout)
             .max_concurrent_streams(self.limits.max_concurrent_streams.get())
             .layer(TrackLayer(Arc::clone(&live)))

@@ -24,7 +24,7 @@ use std::time::Duration;
 use bearer_token::Token;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{DialError, DOCS, EN_US};
+pub use error::{ConnectKind, DialError, DOCS, EN_US};
 use local_record::PublicCert;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::Channel;
@@ -41,9 +41,9 @@ pub async fn pinned_channel(
     let dial =
         local_record::parse_endpoint(endpoint).map_err(|cause| DialError::Endpoint { cause })?;
     let url = dial.url();
-    let connect = |e: &dyn std::fmt::Debug| DialError::Connect {
+    let connect = |e: &(dyn std::error::Error + 'static)| DialError::Connect {
         endpoint: url.clone(),
-        ext_err_txt: format!("{e:?}"),
+        kind: connect_kind(e),
     };
     let tls = ClientTlsConfig::new()
         .ca_certificate(Certificate::from_pem(cert.to_pem()))
@@ -57,6 +57,32 @@ pub async fn pinned_channel(
         })?
         .connect_timeout(connect_timeout);
     endpoint.connect().await.map_err(|e| connect(&e))
+}
+
+/// What the transport's error says, as a [`ConnectKind`]: the operating
+/// system's error somewhere in its chain of causes, read by kind, never by
+/// text. A TLS refusal reaches here as `InvalidData` of that chain; a
+/// handshake that outran its timeout carries no such error (tonic keeps its
+/// type private) and is [`ConnectKind::Unfinished`].
+fn connect_kind(error: &(dyn std::error::Error + 'static)) -> ConnectKind {
+    use std::io::ErrorKind;
+    let mut cause = Some(error);
+    while let Some(e) = cause {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            return match io.kind() {
+                ErrorKind::ConnectionRefused => ConnectKind::Refused,
+                ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof => ConnectKind::Closed,
+                ErrorKind::TimedOut => ConnectKind::TimedOut,
+                ErrorKind::InvalidData | ErrorKind::InvalidInput => ConnectKind::Rejected,
+                _ => ConnectKind::Unfinished,
+            };
+        }
+        cause = e.source();
+    }
+    ConnectKind::Unfinished
 }
 
 /// Presents a bearer on every call: `authorization: Bearer <token>`, the

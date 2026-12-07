@@ -16,10 +16,38 @@ pub enum DialError {
     /// The connection or its TLS handshake failed or timed out: nobody
     /// serves at the endpoint, or what serves there does not present the
     /// pinned certificate for the host dialed.
-    Connect {
-        endpoint: String,
-        ext_err_txt: String,
-    },
+    Connect { endpoint: String, kind: ConnectKind },
+}
+
+/// Why a connection failed, as far as the transport says: a bounded set,
+/// never the transport's own text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ConnectKind {
+    /// Nothing accepts connections at the endpoint.
+    Refused,
+    /// The connection was closed before the handshake finished.
+    Closed,
+    /// The operating system gave up on the connection.
+    TimedOut,
+    /// The handshake was refused: what serves there did not present the
+    /// pinned certificate for the host dialed.
+    Rejected,
+    /// The connection or its handshake did not complete, and the transport
+    /// does not say how (a handshake that outran its timeout is this).
+    Unfinished,
+}
+
+impl ConnectKind {
+    /// The word the diagnostic's `kind` argument holds.
+    pub fn word(self) -> &'static str {
+        match self {
+            ConnectKind::Refused => "refused",
+            ConnectKind::Closed => "closed",
+            ConnectKind::TimedOut => "timed-out",
+            ConnectKind::Rejected => "rejected",
+            ConnectKind::Unfinished => "unfinished",
+        }
+    }
 }
 
 impl fmt::Display for DialError {
@@ -43,12 +71,9 @@ impl Diagnostic for DialError {
         match self {
             DialError::Endpoint { cause } => vec![("cause", cause.to_string().into())],
             DialError::Tls { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
-            DialError::Connect {
-                endpoint,
-                ext_err_txt,
-            } => vec![
+            DialError::Connect { endpoint, kind } => vec![
                 ("endpoint", endpoint.as_str().into()),
-                ("ext_err_txt", ext_err_txt.as_str().into()),
+                ("kind", kind.word().into()),
             ],
         }
     }
@@ -86,7 +111,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(DialError::Connect {
             endpoint: "https://127.0.0.1:9".to_string(),
-            ext_err_txt: "connection refused".to_string(),
+            kind: ConnectKind::Refused,
         }),
     ]
 }

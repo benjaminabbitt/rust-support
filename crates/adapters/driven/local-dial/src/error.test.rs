@@ -4,7 +4,7 @@ use coded_diagnostic::Diagnostic;
 
 presentation::english_for!(&[crate::EN_US.1]);
 
-use super::{diagnostic_samples, DialError};
+use super::{diagnostic_samples, ConnectKind, DialError};
 
 fn arg_names(d: &dyn Diagnostic) -> Vec<&str> {
     d.args().into_iter().map(|(name, _)| name).collect()
@@ -14,14 +14,43 @@ fn arg_names(d: &dyn Diagnostic) -> Vec<&str> {
 fn test_a_connection_that_failed_names_the_endpoint_and_why() {
     let connect = DialError::Connect {
         endpoint: "https://127.0.0.1:9".to_string(),
-        ext_err_txt: "connection refused".to_string(),
+        kind: ConnectKind::Refused,
     };
     assert_eq!(
         connect.english(),
-        "could not connect to https://127.0.0.1:9 with the pinned certificate: connection refused"
+        "could not connect to https://127.0.0.1:9 with the pinned certificate: refused"
     );
     assert_eq!(connect.code(), coded_diagnostic::code!("connect"));
-    assert_eq!(arg_names(&connect), ["endpoint", "ext_err_txt"]);
+    assert_eq!(arg_names(&connect), ["endpoint", "kind"]);
+}
+
+/// The cause is one word of a bounded set, each its own.
+#[test]
+fn test_each_kind_of_connect_failure_is_its_own_word() {
+    let words: Vec<String> = [
+        ConnectKind::Refused,
+        ConnectKind::Closed,
+        ConnectKind::TimedOut,
+        ConnectKind::Rejected,
+        ConnectKind::Unfinished,
+    ]
+    .into_iter()
+    .map(|kind| {
+        DialError::Connect {
+            endpoint: "https://127.0.0.1:9".to_string(),
+            kind,
+        }
+        .english()
+        .rsplit(": ")
+        .next()
+        .unwrap()
+        .to_string()
+    })
+    .collect();
+    assert_eq!(
+        words,
+        ["refused", "closed", "timed-out", "rejected", "unfinished"]
+    );
 }
 
 #[test]
