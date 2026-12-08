@@ -31,6 +31,10 @@ pub fn f() {}')" "nested target_os"
 expect 1 "$(fixture cfg-attr-attr '#[cfg_attr(windows, allow(dead_code))]
 pub fn f() {}')" "cfg_attr(windows)"
 expect 1 "$(fixture std-os 'use std::os::unix::fs::PermissionsExt;')" "std::os::"
+expect 0 "$(fixture feature-os-word '#[cfg(feature = "pty-unix")]
+pub fn f() {}')" 'cfg(feature = "pty-unix"): an OS word in a string'
+expect 1 "$(fixture target-os-string '#[cfg(target_os = "linux")]
+pub fn f() {}')" 'cfg(target_os = "linux") still fails'
 expect 1 "$(fixture split 'let p = std::env::split_paths(&v);')" split_paths
 expect 0 "$(fixture feature '#[cfg(feature = "x")]
 pub fn f() {}')" "a non-OS cfg"
