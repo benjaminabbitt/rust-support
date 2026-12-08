@@ -3,7 +3,7 @@
 # tool-agnostic, so its crates know neither the consumers' domains nor their
 # names. Fail on `task`, `session`, `bundle`, `plan`, `harp`, `taskloom` or
 # `ctxloom` (any case, as a word or the start of one: `tasks`, `task_id`,
-# `Session`) in any .rs, .ftl, .toml or .md file under crates/ or templates/.
+# `Session`) in any .rs, .ftl, .toml, .md or .yaml file under crates/ or templates/.
 # A consumer's names reach a crate only as arguments, from the consumer.
 #
 # The exceptions are scripts/vocabulary-allow.txt, one per line:
@@ -54,7 +54,7 @@ if [ -d crates ] || [ -d templates ]; then
     [ "$allowed" = 1 ] && continue
     echo "$hit"
     found=$((found + 1))
-  done < <(grep -rniE --include='*.rs' --include='*.ftl' --include='*.toml' --include='*.md' "$pattern" "${dirs[@]}" || true)
+  done < <(grep -rniE --include='*.rs' --include='*.ftl' --include='*.toml' --include='*.md' --include='*.yaml' "$pattern" "${dirs[@]}" || true)
 fi
 
 stale=0
