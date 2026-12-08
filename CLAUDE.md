@@ -1,20 +1,17 @@
 # Introduction
 
-rust-support is the shared substrate of ctxloom's Rust applications (taskloom,
-ctxloom-rs) and of angzarr: the pieces more than one of them needs. angzarr
-depends on this repository, never the other way. It is the Rust
-successor to the archived Go `ctxloom/shared`. It is engine- and
-tool-agnostic and public; nothing here is private to one application.
-
-It is extracted slice by slice from the applications, each slice a code move
-with its tests (characterization tests are committed in the consumer BEFORE
-the move). A crate here that is still a stub holds no code yet.
+rust-support is the shared Rust substrate: the pieces more than one
+application needs. Applications depend on this repository, never the other
+way. It is engine- and tool-agnostic and public. It is extracted slice by
+slice from applications, each slice a code move with its tests
+(characterization tests are committed in the consumer BEFORE the move). A
+crate here that is still a stub holds no code yet.
 
 # The vocabulary rule
 
 This repository knows neither `task`, `session`, `bundle`, `plan`, `harp`,
 `taskloom` nor `ctxloom`, nor any consumer's name, in any `.rs`, `.ftl`,
-`.toml` or `.md` under `crates/` or `templates/`. A consumer's names reach a
+`.toml`, `.md` or `.yaml` under `crates/` or `templates/`. A consumer's names reach a
 crate only as arguments: the program name, directory and file names, the
 environment prefix, the root rule's marker, the store's file name. A default
 that names a consumer is a leak. Tests use made-up names (`.demo`).
@@ -169,11 +166,10 @@ the full log in `target/logs/<gate>.log` (`VERBOSE=1` shows everything).
 
 ## The pre-commit gates are in gates/; the justfile gives their parameters
 
-`gates/` is a copy of ctxloom-rs's gates (`gates/gates.just`,
-`gates/lefthook.yml`, `gates/MIGRATING.md`; it came from ctxloom-rs's
-`main`, itself from the shared gates repository, with ctxloom-rs's history
-there). The copies are independent: a change here does not reach the others.
-The justfile gives them this repository's parameters. `just hooks-install`
+`gates/` holds the pre-commit gates (`gates/gates.just`,
+`gates/lefthook.yml`, `gates/MIGRATING.md`). Each repository keeps its own
+independent copy: a change here does not reach the others. The justfile gives
+them this repository's parameters. `just hooks-install`
 installs the hooks, once per clone.
 
 Pre-commit runs, one at a time, stopping at the first failure: fmt (formats
