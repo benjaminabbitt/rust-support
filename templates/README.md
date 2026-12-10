@@ -21,8 +21,8 @@ these files; the copies are independent. Nothing here is linked.
 ## ltk rules
 
 `ltk-rules.yaml` goes to `.ltk/config.yaml` (merge with existing rules; ids
-must be unique). Its suggestions name the gate-kit's recipes plus `run`,
-`clean-target` and `mutants-batch`, which a consumer adds or renames. A rule's
+must be unique). Its suggestions name the gate-kit's recipes plus `run`
+and `clean-target`, which a consumer adds or renames. A rule's
 `match.command` is an ordered subsequence of the command's non-option
 arguments, so the specific subcommands (`cargo deny check`, `cherenkov run`)
 come before the generic ones (`cargo build|check`). ltk unwraps `bash -c`,

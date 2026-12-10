@@ -2,7 +2,7 @@
 # test-staged, mutants-staged, lint-deps, secrets-scan-staged and the `_run`
 # machinery and extractors) are gates/gates.just, imported below; this file
 # gives them rust-support's parameters and keeps its own recipes (`build`,
-# `lint`, `lint-vocab`, `test-pkg`); the OS gates (`lint-os`, `lint-clippy-sync`,
+# `lint`, `lint-vocab`, `selftest-gate-kit`, `test-pkg`); the OS gates (`lint-os`, `lint-clippy-sync`,
 # `check-windows`) are templates/os-gates.just, which consumers copy.
 # cargo-deny's duplicate-version warnings stay in target/logs/lint-deps.log,
 # not silenced in deny.toml.
@@ -145,6 +145,15 @@ hooks-install:
 [no-exit-message]
 test-pkg +packages: (_require-nextest "test-pkg")
     @just --justfile '{{TOP}}/justfile' _run test-pkg "{{packages}}" tests just --justfile '{{TOP}}/justfile' _tests {{packages}}
+
+# The self-tests of the gate-kit's scripts against fixture trees; part of `lint`. A
+# consumer copies the scripts, not these.
+[no-exit-message]
+selftest-gate-kit:
+    @{{TOP}}/scripts/os-cfg-check.selftest.sh
+    @{{TOP}}/scripts/clippy-sync-check.selftest.sh
+    @{{TOP}}/scripts/clippy-disallowed.selftest.sh
+    @{{TOP}}/scripts/exec-mode-check.selftest.sh
 
 # The ltk rules template (templates/ltk-rules.yaml) against sample commands:
 # needs ltk on PATH (`go install`), so it is not part of `lint`, which CI runs.

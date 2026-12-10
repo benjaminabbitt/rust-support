@@ -18,3 +18,5 @@ crates/adapters/driven/os/src/lib.test.rs | std::task | Rust's std::task (future
 crates/adapters/driving/presentation/Cargo.toml | fluent-bundle | Fluent's runtime crate, fluent-bundle
 crates/adapters/driving/presentation/src/catalog.rs | bundle | a Fluent bundle (fluent_bundle::FluentBundle), Fluent's own term
 crates/adapters/driving/presentation/src/english.rs | bundle | a Fluent bundle (fluent_bundle::FluentBundle), Fluent's own term
+templates/ltk-rules.yaml | https://ctxloom.dev/ltk/rules/ | the address of ltk's published rule-model documentation: a reference to the tool, which is published under that domain, not a consumer's name
+templates/ltk-rules.yaml | 'run|plan' | cherenkov's `plan` subcommand

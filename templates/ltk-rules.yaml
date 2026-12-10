@@ -8,9 +8,8 @@
 #
 # The `suggest` fields name the recipes of gates/gates.just and the OS gates
 # (build, lint, lint-deps, test, test-pkg, fmt, fmt-check, hooks-install,
-# secrets-scan-staged, mutants-staged) plus three a consumer adds: `run`,
-# `clean-target` and `mutants-batch`; rename a suggestion to the consumer's
-# recipe, or delete a rule whose tool the consumer lets agents run. Test the
+# secrets-scan-staged, mutants-staged) plus two a consumer adds: `run` and
+# `clean-target`; rename a suggestion to the consumer's recipe, or delete a rule whose tool the consumer lets agents run. Test the
 # rules with scripts/ltk-rules.selftest.sh (`ltk check` over sample commands).
 #
 # Limits, from ltk's parse: a bare `LEFTHOOK=0 git commit` assignment prefix,
@@ -27,67 +26,67 @@ rules:
   # the specific subcommands come first.
   - id: deny-via-just
     match: { command: [cargo, deny] }
-    message: "Check dependencies through the task runner, which keeps the inclusion graphs in its log."
+    message: "Check dependencies through the just recipe, which keeps the inclusion graphs in its log."
     suggest: "just lint-deps"
   - id: mutants-via-just
     match: { command: [cherenkov, 'run|plan'] }
     message: "Mutation testing runs ONLY through the just recipes (the gate drives cherenkov, a raw run skips the tier thresholds, the diff guard and the scratch tree)."
-    suggest: "just mutants-staged   # the staged diff; `just mutants-batch [base]` for a whole batch; `just closeout` for the full close-out"
+    suggest: "just mutants-staged"
   - id: mutants-binary-via-just
     match: { command: [cherenkov] }
     message: "Mutation testing runs ONLY through the just recipes (the gate drives cherenkov, a raw run skips the tier thresholds, the diff guard and the scratch tree)."
-    suggest: "just mutants-staged   # the staged diff; `just mutants-batch [base]` for a whole batch; `just closeout` for the full close-out"
+    suggest: "just mutants-staged"
   - id: build-via-just
     match: { command: [cargo, 'build|check'] }
-    message: "Build through the task runner: its output is terse and its full log is kept."
+    message: "Build through the just recipe: its output is terse and its full log is kept."
     suggest: "just build"
   - id: test-via-just
     match: { command: [cargo, 'test|nextest'] }
-    message: "Test through the task runner: nextest with the gates' terse output, features and doc tests."
+    message: "Test through the just recipe: nextest with the gates' terse output, features and doc tests."
     suggest: "just test-pkg <crate>...   # or `just test` for every crate"
   - id: clippy-via-just
     match: { command: [cargo, clippy] }
-    message: "Lint through the task runner: warnings denied, and the core's purity rules checked against the root's."
+    message: "Lint through the just recipe: warnings denied, and the core's purity rules checked against the root's."
     suggest: "just lint"
   - id: fmt-via-just
     match: { command: [cargo, fmt] }
-    message: "Format through the task runner: it formats this workspace's crates only, never a path dependency."
+    message: "Format through the just recipe: it formats this workspace's crates only, never a path dependency."
     suggest: "just fmt   # or `just fmt-check`"
   - id: build-alias-via-just
     match: { command: [cargo, 'b|c|rustc'] }
-    message: "Build through the task runner (cargo's b/c aliases and `cargo rustc` are the same raw build)."
+    message: "Build through the just recipe (cargo's b/c aliases and `cargo rustc` are the same raw build)."
     suggest: "just build"
   - id: test-alias-via-just
     match: { command: [cargo, t] }
-    message: "Test through the task runner (`cargo t` is `cargo test`)."
+    message: "Test through the just recipe (`cargo t` is `cargo test`)."
     suggest: "just test-pkg <crate>...   # or `just test`"
   - id: nextest-binary-via-just
     match: { command: ['cargo-nextest|nextest'] }
-    message: "Test through the task runner: it carries the gates' terse nextest flags and runs the doc tests nextest cannot."
+    message: "Test through the just recipe: it carries the gates' terse nextest flags and runs the doc tests nextest cannot."
     suggest: "just test-pkg <crate>...   # or `just test`"
   - id: deny-binary-via-just
     match: { command: [cargo-deny] }
-    message: "Check dependencies through the task runner, which keeps the inclusion graphs in its log."
+    message: "Check dependencies through the just recipe, which keeps the inclusion graphs in its log."
     suggest: "just lint-deps"
   - id: rustc-via-just
     match: { command: [rustc], unless: ['--version|-V|--help|-h|-vV|--print.*'] }
-    message: "Compile through the task runner; a raw rustc skips the workspace's lints and flags."
+    message: "Compile through the just recipe; a raw rustc skips the workspace's lints and flags."
     suggest: "just build"
   - id: rustfmt-via-just
     match: { command: [rustfmt] }
-    message: "Format through the task runner: it formats this workspace's crates only."
+    message: "Format through the just recipe: it formats this workspace's crates only."
     suggest: "just fmt   # or `just fmt-check`"
   - id: clean-via-just
     match: { command: [cargo, clean] }
-    message: "Clean through the task runner (the sanctioned way to drop target/)."
+    message: "Clean through the just recipe (the sanctioned way to drop target/)."
     suggest: "just clean-target"
   - id: run-via-just
     match: { command: [cargo, 'run|r'] }
-    message: "Run the binary through the task runner: build chatter is silenced and the profile matches the gates."
+    message: "Run the binary through the just recipe: build chatter is silenced and the profile matches the gates."
     suggest: "just run <args>..."
   - id: bench-doc-cov-no-recipe
     match: { command: [cargo, 'bench|doc|llvm-cov'] }
-    message: "No recipe runs cargo bench, doc or llvm-cov: their output is large and none is a gate. Mutation testing is the measure of the tests (`just mutants-batch`); the docs are the source."
+    message: "No recipe runs cargo bench, doc or llvm-cov: their output is large and none is a gate. Mutation testing is the measure of the tests (`just mutants-staged`); the docs are the source."
     suggest: "just test-pkg <crate>...   # ask the owner if you need benchmarks, rustdoc or coverage"
   - id: lefthook-via-just
     match: { command: [lefthook, 'run|install|uninstall'] }
@@ -95,7 +94,7 @@ rules:
     suggest: "just hooks-install   # or run a gate: just lint, just test, just lint-deps"
   - id: gitleaks-via-just
     match: { command: [gitleaks] }
-    message: "Scan for secrets through the task runner: it uses the repository's .gitleaks.toml and prints redacted findings only."
+    message: "Scan for secrets through the just recipe: it uses the repository's .gitleaks.toml and prints redacted findings only."
     suggest: "just secrets-scan-staged"
   - id: no-verify
     match: { command: [git], args_any: ['--no-verify'] }
