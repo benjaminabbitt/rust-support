@@ -14,6 +14,7 @@ use tonic::codegen::{Context, Poll};
 use tower::{service_fn, Layer, Service, ServiceExt};
 
 use super::BearerLayer;
+use crate::{BearerVerifier, DigestVerifier, Verdict};
 
 fn token() -> Token {
     Token::from_bytes([0x5a; 32])
@@ -28,18 +29,20 @@ fn gated(
     calls: &Arc<AtomicUsize>,
 ) -> impl Service<Request<Body>, Response = Response<Body>, Error = Infallible> + Clone {
     let calls = Arc::clone(calls);
-    BearerLayer::new(token().digest()).layer(service_fn(move |_request: Request<Body>| {
-        calls.fetch_add(1, Ordering::SeqCst);
-        async {
-            Ok::<_, Infallible>(
-                Response::builder()
-                    .status(StatusCode::OK)
-                    .header("x-inner", "yes")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-        }
-    }))
+    BearerLayer::new(DigestVerifier::new(token().digest())).layer(service_fn(
+        move |_request: Request<Body>| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async {
+                Ok::<_, Infallible>(
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("x-inner", "yes")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+            }
+        },
+    ))
 }
 
 /// A call to a service's method with these `authorization` headers, in order.
@@ -231,7 +234,8 @@ impl Service<Request<Body>> for Slow {
 #[tokio::test]
 async fn test_the_gate_is_ready_when_the_service_behind_it_is() {
     let polls = Arc::new(AtomicUsize::new(0));
-    let mut service = BearerLayer::new(token().digest()).layer(Slow(Arc::clone(&polls)));
+    let mut service =
+        BearerLayer::new(DigestVerifier::new(token().digest())).layer(Slow(Arc::clone(&polls)));
     service.ready().await.unwrap();
     assert_eq!(polls.load(Ordering::SeqCst), 2, "asked until it said yes");
 }
@@ -286,4 +290,113 @@ async fn test_a_path_near_the_health_service_is_still_gated() {
             "{path}: it did not reach the service"
         );
     }
+}
+
+/// What a custom verifier admits: the identity it put in the request's
+/// extensions, for a downstream service to read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Caller(String);
+
+/// Admits the bearer `"run-7.secret"` as `Caller("runner run-7")`, and
+/// counts what it was asked.
+struct ByRun(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl BearerVerifier for ByRun {
+    fn verify<'a>(&'a self, bearer: &'a str) -> crate::Judging<'a> {
+        self.0.lock().unwrap().push(bearer.to_string());
+        Box::pin(async move {
+            if bearer == "run-7.secret" {
+                let mut extensions = tonic::codegen::http::Extensions::new();
+                extensions.insert(Caller("runner run-7".to_string()));
+                Verdict::Admit(extensions)
+            } else {
+                Verdict::Refuse
+            }
+        })
+    }
+}
+
+/// The custom gate over a service that answers with the `Caller` it finds in
+/// the request's extensions as `x-caller`, and counts its calls.
+fn gated_by_run(
+    asked: &Arc<std::sync::Mutex<Vec<String>>>,
+    calls: &Arc<AtomicUsize>,
+) -> impl Service<Request<Body>, Response = Response<Body>, Error = Infallible> + Clone {
+    let calls = Arc::clone(calls);
+    BearerLayer::new(ByRun(Arc::clone(asked))).layer(service_fn(move |request: Request<Body>| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        let caller = request
+            .extensions()
+            .get::<Caller>()
+            .map_or("none".to_string(), |c| c.0.clone());
+        async move {
+            Ok::<_, Infallible>(
+                Response::builder()
+                    .header("x-caller", caller)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        }
+    }))
+}
+
+#[tokio::test]
+async fn test_a_custom_verifiers_admission_reaches_the_service_with_its_identity() {
+    let asked = Arc::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (_, headers, _) = reply(
+        gated_by_run(&asked, &calls),
+        request(&[value("Bearer run-7.secret")]),
+    )
+    .await;
+    assert_eq!(headers.get("x-caller").unwrap(), "runner run-7");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec!["run-7.secret".to_string()],
+        "the verifier is given what follows the scheme, whole"
+    );
+}
+
+#[tokio::test]
+async fn test_a_custom_verifiers_refusal_is_the_same_bare_unauthenticated() {
+    let asked = Arc::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (baseline_status, baseline_headers, baseline_body) =
+        reply(gated_by_run(&asked, &calls), request(&[])).await;
+    assert_eq!(baseline_headers.get("grpc-status").unwrap(), "16");
+    assert!(baseline_headers.get("grpc-message").is_none());
+    assert!(baseline_headers.get("x-caller").is_none());
+    assert!(baseline_body.is_empty());
+    for presented in [
+        vec![value("Bearer run-8.secret")],
+        vec![value("Basic run-7.secret")],
+        vec![value("Bearer run-7.secret"), value("Bearer run-7.secret")],
+    ] {
+        let (status, headers, body) =
+            reply(gated_by_run(&asked, &calls), request(&presented)).await;
+        assert_eq!(
+            (status, &headers, &body),
+            (baseline_status, &baseline_headers, &baseline_body)
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec!["run-8.secret".to_string()],
+        "only a single Bearer header is put to the verifier"
+    );
+}
+
+#[tokio::test]
+async fn test_a_health_method_is_open_and_never_put_to_a_custom_verifier() {
+    let asked = Arc::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (_, headers, _) = reply(
+        gated_by_run(&asked, &calls),
+        bare("/grpc.health.v1.Health/Check"),
+    )
+    .await;
+    assert_eq!(headers.get("x-caller").unwrap(), "none");
+    assert!(asked.lock().unwrap().is_empty());
 }

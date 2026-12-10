@@ -23,7 +23,7 @@ use crate::probe::{
 use http_body_util::BodyExt;
 use local_record::{PublicCert, TlsIdentity};
 
-use crate::{Limits, LocalServer, ServeError, ServingStatus};
+use crate::{DigestVerifier, Limits, LocalServer, ServeError, ServingStatus};
 
 presentation::english_for!(&[crate::EN_US.1]);
 
@@ -237,7 +237,7 @@ async fn test_an_expired_certificate_is_refused_by_a_client_that_pins_it() {
     let server = LocalServer::builder(
         SocketAddr::new(LOOPBACK, 0),
         expired.clone(),
-        token().digest(),
+        DigestVerifier::new(token().digest()),
     )
     .serve()
     .await
@@ -288,11 +288,15 @@ async fn test_only_a_loopback_address_is_served_and_nothing_else_is_bound() {
         "[2001:db8::1]:0",
     ] {
         let addr: SocketAddr = text.parse().unwrap();
-        let refused = LocalServer::builder(addr, identity.clone(), token().digest())
-            .serve()
-            .await
-            .err()
-            .expect("refused");
+        let refused = LocalServer::builder(
+            addr,
+            identity.clone(),
+            DigestVerifier::new(token().digest()),
+        )
+        .serve()
+        .await
+        .err()
+        .expect("refused");
         assert_eq!(
             refused,
             ServeError::NotLoopback {
@@ -344,7 +348,7 @@ async fn test_two_servers_on_port_zero_get_two_ports() {
 async fn test_an_address_that_is_taken_is_a_typed_bind_error() {
     let world = serve().await;
     let taken = world.addr();
-    let refused = LocalServer::builder(taken, identity(), token().digest())
+    let refused = LocalServer::builder(taken, identity(), DigestVerifier::new(token().digest()))
         .serve()
         .await
         .err()
@@ -362,7 +366,7 @@ async fn test_an_unusable_identity_is_a_typed_error_and_nothing_listens() {
     let refused = LocalServer::builder(
         SocketAddr::new(LOOPBACK, 0),
         TlsIdentity::new(PublicCert::from_der(vec![0x30, 0x00]).unwrap(), "not a key"),
-        token().digest(),
+        DigestVerifier::new(token().digest()),
     )
     .serve()
     .await
@@ -379,7 +383,7 @@ async fn test_an_unusable_identity_renders_without_the_transports_debug_output()
     let refused = LocalServer::builder(
         SocketAddr::new(LOOPBACK, 0),
         TlsIdentity::new(PublicCert::from_der(vec![0x30, 0x00]).unwrap(), "not a key"),
-        token().digest(),
+        DigestVerifier::new(token().digest()),
     )
     .serve()
     .await
@@ -507,10 +511,14 @@ async fn test_a_server_built_with_limits_reports_them() {
 /// A server built without limits reports the defaults.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_a_server_built_without_limits_reports_the_defaults() {
-    let server = LocalServer::builder(SocketAddr::new(LOOPBACK, 0), identity(), token().digest())
-        .serve()
-        .await
-        .expect("the server starts");
+    let server = LocalServer::builder(
+        SocketAddr::new(LOOPBACK, 0),
+        identity(),
+        DigestVerifier::new(token().digest()),
+    )
+    .serve()
+    .await
+    .expect("the server starts");
     assert_eq!(server.limits(), &Limits::default());
 }
 

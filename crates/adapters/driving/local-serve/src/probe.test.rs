@@ -20,7 +20,7 @@ use tonic::codegen::{BoxFuture, Context, Poll, Service};
 use tonic::transport::Channel;
 use tower::ServiceExt;
 
-use crate::{Limits, LocalServer};
+use crate::{DigestVerifier, Limits, LocalServer};
 
 pub const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -148,7 +148,7 @@ pub async fn serve_with(limits: Limits) -> World {
     let server = LocalServer::builder(
         SocketAddr::new(LOOPBACK, 0),
         identity.clone(),
-        token().digest(),
+        DigestVerifier::new(token().digest()),
     )
     .limits(limits)
     .add_service(Probe {

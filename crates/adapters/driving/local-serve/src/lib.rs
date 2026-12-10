@@ -8,9 +8,12 @@
 //! - **TLS only.** The server's own certificate ([`TlsIdentity`]) is
 //!   presented and a client pins it as its sole trust root; there is no mutual
 //!   TLS and no plaintext: a client that does not speak TLS gets no answer.
-//! - **One bearer, one gate, in front of everything but the health probe.**
-//!   Every request to every service (a path no service answers included)
-//!   passes the [`BearerLayer`] first: without the bearer it gets a bare
+//! - **One gate, in front of everything but the health probe; the
+//!   application judges the bearer.** Every request to every service (a path
+//!   no service answers included) passes the [`BearerLayer`] first. The layer
+//!   reads the header; the [`BearerVerifier`] the application supplies decides
+//!   whether the bearer is valid, and may put an identity into the request's
+//!   extensions for the services. A refusal is a bare
 //!   UNAUTHENTICATED that says nothing of why. Services check no credential
 //!   of their own. The one exception is the standard `grpc.health.v1.Health`
 //!   service (`Check` and `Watch`): the liveness probe of every listener of
@@ -45,12 +48,12 @@ mod gate;
 mod limits;
 mod loopback;
 mod track;
+mod verifier;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bearer_token::TokenDigest;
 use tokio::sync::{oneshot, watch};
 use tokio_stream::StreamExt;
 use tonic::body::Body;
@@ -74,12 +77,13 @@ pub use local_record::TlsIdentity;
 pub use loopback::require_loopback;
 pub use tonic_health::server::HealthReporter;
 pub use tonic_health::ServingStatus;
+pub use verifier::{BearerVerifier, DigestVerifier, Judging, Verdict};
 
 /// What a server is made of before it serves.
 pub struct ServerBuilder {
     addr: SocketAddr,
     identity: TlsIdentity,
-    bearer: TokenDigest,
+    bearer: Arc<dyn BearerVerifier>,
     limits: Limits,
     routes: RoutesBuilder,
 }
@@ -187,12 +191,17 @@ pub struct LocalServer {
 
 impl LocalServer {
     /// A server for the services added, at `addr`, with `identity`, admitting
-    /// the bearer `bearer` is the digest of.
-    pub fn builder(addr: SocketAddr, identity: TlsIdentity, bearer: TokenDigest) -> ServerBuilder {
+    /// the requests `verifier` admits. [`DigestVerifier`] is the single-bearer
+    /// judgement.
+    pub fn builder(
+        addr: SocketAddr,
+        identity: TlsIdentity,
+        verifier: impl BearerVerifier,
+    ) -> ServerBuilder {
         ServerBuilder {
             addr,
             identity,
-            bearer,
+            bearer: Arc::new(verifier),
             limits: Limits::default(),
             routes: RoutesBuilder::default(),
         }

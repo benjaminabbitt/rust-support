@@ -4,15 +4,20 @@ use tonic::body::Body;
 use tonic::codegen::http::{Request, Response};
 use tonic::codegen::{BoxFuture, Context, Poll, Service};
 
-use bearer_token::TokenDigest;
+use bearer_token::Zeroizing;
 
-/// The layer that admits a request only if it presents the bearer whose
-/// digest it holds. It holds the digest and nothing else: the token is never
-/// kept, here or in the server.
+use std::sync::Arc;
+
+use crate::verifier::{BearerVerifier, Verdict};
+
+/// The layer that admits a request only if its [`BearerVerifier`] does. The
+/// layer holds the verifier and nothing else: no credential is kept, here or
+/// in the server.
 ///
-/// - The request must carry exactly one `authorization` header, `Bearer <64
-///   lowercase hex digits>` ([`bearer_token::parse_authorization`]), whose
-///   token hashes to the digest, compared in constant time.
+/// - The request must carry exactly one `authorization` header, `Bearer
+///   <credential>` (the scheme in any case, one space, a credential that is
+///   not empty); the credential is put to the verifier, which admits it or
+///   not. What it admits is then in the request's extensions.
 /// - The standard health service's two methods (`Check`, `Watch`) are the one
 ///   exception: they reach the service with or without a bearer.
 /// - Every other request (no header, a second header, another scheme, a
@@ -23,13 +28,15 @@ use bearer_token::TokenDigest;
 ///   whether the service the request named exists.
 #[derive(Clone)]
 pub struct BearerLayer {
-    digest: TokenDigest,
+    verifier: Arc<dyn BearerVerifier>,
 }
 
 impl BearerLayer {
-    /// The gate of the instance that minted the token `digest` is of.
-    pub fn new(digest: TokenDigest) -> BearerLayer {
-        BearerLayer { digest }
+    /// The gate whose judgement of a bearer is `verifier`'s.
+    pub fn new(verifier: impl BearerVerifier) -> BearerLayer {
+        BearerLayer {
+            verifier: Arc::new(verifier),
+        }
     }
 }
 
@@ -39,7 +46,7 @@ impl<S> tower::Layer<S> for BearerLayer {
     fn layer(&self, inner: S) -> BearerService<S> {
         BearerService {
             inner,
-            digest: self.digest.clone(),
+            verifier: Arc::clone(&self.verifier),
         }
     }
 }
@@ -57,7 +64,7 @@ const OPEN_PATHS: [&str; 2] = [
 #[derive(Clone)]
 pub struct BearerService<S> {
     inner: S,
-    digest: TokenDigest,
+    verifier: Arc<dyn BearerVerifier>,
 }
 
 impl<S> Service<Request<Body>> for BearerService<S>
@@ -80,27 +87,44 @@ where
             let mut inner = std::mem::replace(&mut self.inner, clone);
             return Box::pin(inner.call(request));
         }
-        let mut values = request
-            .headers()
-            .get_all(bearer_token::AUTHORIZATION_HEADER)
-            .iter();
-        let admitted = match (values.next(), values.next()) {
-            (Some(v), None) => v
-                .to_str()
-                .ok()
-                .and_then(|t| bearer_token::parse_authorization(t).ok())
-                .is_some_and(|t| self.digest.matches(&t)),
-            _ => false,
+        let Some(bearer) = presented(&request) else {
+            return Box::pin(std::future::ready(Ok(refused())));
         };
-        if !admitted {
-            return Box::pin(std::future::ready(Ok(
-                tonic::Status::unauthenticated("").into_http::<Body>()
-            )));
-        }
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
-        Box::pin(inner.call(request))
+        let verifier = Arc::clone(&self.verifier);
+        Box::pin(async move {
+            let mut request = request;
+            match verifier.verify(&bearer).await {
+                Verdict::Admit(extensions) => {
+                    request.extensions_mut().extend(extensions);
+                    inner.call(request).await
+                }
+                Verdict::Refuse => Ok(refused()),
+            }
+        })
     }
+}
+
+/// What the request presents: the credential after `Bearer ` in its one
+/// `authorization` header, or none. Copied, so the verifier's future does not
+/// borrow the request it then hands on.
+fn presented(request: &Request<Body>) -> Option<Zeroizing<String>> {
+    let mut values = request
+        .headers()
+        .get_all(bearer_token::AUTHORIZATION_HEADER)
+        .iter();
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return None;
+    };
+    let (scheme, credential) = value.to_str().ok()?.split_once(' ')?;
+    (scheme.eq_ignore_ascii_case(bearer_token::AUTHORIZATION_SCHEME) && !credential.is_empty())
+        .then(|| Zeroizing::new(credential.to_string()))
+}
+
+/// The one answer to a request not admitted: a bare UNAUTHENTICATED.
+fn refused() -> Response<Body> {
+    tonic::Status::unauthenticated("").into_http::<Body>()
 }
 
 #[cfg(test)]
