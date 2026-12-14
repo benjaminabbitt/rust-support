@@ -21,7 +21,7 @@ use crate::probe::{
     LOOPBACK, STREAM_GAP,
 };
 use http_body_util::BodyExt;
-use local_record::{PublicCert, TlsIdentity};
+use local_record::{Keepalive, PublicCert, TlsIdentity};
 
 use crate::{DigestVerifier, Limits, LocalServer, ServeError, ServingStatus};
 
@@ -246,6 +246,7 @@ async fn test_an_expired_certificate_is_refused_by_a_client_that_pins_it() {
         &format!("https://{}", server.local_addr()),
         expired.public(),
         Duration::from_secs(10),
+        Keepalive::default(),
     )
     .await;
     assert!(dial.is_err(), "an expired certificate was trusted");
@@ -503,6 +504,7 @@ async fn test_a_server_built_with_limits_reports_them() {
         request_timeout: Duration::from_millis(1234),
         max_concurrent_streams: std::num::NonZeroU32::new(7).unwrap(),
         tls_handshake_timeout: Duration::from_millis(567),
+        keepalive: Keepalive::new(Duration::from_millis(321), Duration::from_millis(45)),
     };
     let world = serve_with(limits).await;
     assert_eq!(world.server.as_ref().unwrap().limits(), &limits);
@@ -578,6 +580,71 @@ async fn test_the_server_advertises_the_stream_limit() {
     .await
     .expect("the server's settings arrive");
     assert_eq!(advertised, Some(7));
+}
+
+/// A client that stops answering without closing is found: a connection that is
+/// open and quiet is pinged, and when its PING goes unanswered the server closes
+/// it. The client here is a paused one: TLS and the HTTP/2 preface by hand, then
+/// it reads and never answers a frame. Without keepalive it would be held for as
+/// long as the socket lives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_peer_that_stops_answering_pings_is_found_and_closed() {
+    use rustls::pki_types::{CertificateDer, ServerName};
+    use std::sync::Arc;
+
+    const PING: u8 = 6;
+    let keepalive = Keepalive::new(Duration::from_millis(100), Duration::from_millis(100));
+    let world = serve_with(Limits {
+        keepalive,
+        ..Limits::default()
+    })
+    .await;
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(world.identity.public().der().to_vec()))
+        .unwrap();
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let tcp = TcpStream::connect(world.addr()).await.unwrap();
+    let mut tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(ServerName::IpAddress(LOOPBACK.into()), tcp)
+        .await
+        .expect("the handshake");
+    tls.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        .await
+        .unwrap();
+    tls.write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0]).await.unwrap();
+    // Read what the server sends, answering nothing: not its settings, not its
+    // pings. The connection is closed on it, within a bound.
+    let mut pings = 0;
+    let closed = tokio::time::timeout(BOUND, async {
+        loop {
+            let mut head = [0u8; 9];
+            if tls.read_exact(&mut head).await.is_err() {
+                return;
+            }
+            let len = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
+            let mut payload = vec![0u8; len];
+            if tls.read_exact(&mut payload).await.is_err() {
+                return;
+            }
+            if head[3] == PING && head[4] & 1 == 0 {
+                pings += 1;
+            }
+        }
+    })
+    .await;
+    assert!(
+        closed.is_ok(),
+        "the server closed the connection of a peer that answers nothing"
+    );
+    assert!(pings >= 1, "it pinged the quiet connection first");
 }
 
 // --- stopping ---

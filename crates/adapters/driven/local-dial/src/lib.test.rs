@@ -5,7 +5,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use bearer_token::Token;
-use local_record::{EndpointError, PublicCert, TlsIdentity};
+use local_record::{EndpointError, Keepalive, PublicCert, TlsIdentity};
 use local_tls::{mint, CertNames};
 use tokio::sync::{mpsc, oneshot};
 use tonic::service::Interceptor;
@@ -98,7 +98,12 @@ async fn dial(
 ) -> Result<tonic::transport::Channel, DialError> {
     tokio::time::timeout(
         BOUND,
-        pinned_channel(&url(addr), pinned.public(), Duration::from_secs(10)),
+        pinned_channel(
+            &url(addr),
+            pinned.public(),
+            Duration::from_secs(10),
+            Keepalive::default(),
+        ),
     )
     .await
     .expect("the dial ends")
@@ -180,9 +185,14 @@ async fn test_no_root_but_the_pinned_certificate_is_trusted() {
 async fn test_a_plaintext_endpoint_is_refused_before_anything_is_dialed() {
     let identity = identity_for(LOOPBACK);
     // Nothing listens at the port, and the refusal is not a connect error.
-    let refused = pinned_channel("http://127.0.0.1:9", identity.public(), SHORT_CONNECT)
-        .await
-        .expect_err("plaintext");
+    let refused = pinned_channel(
+        "http://127.0.0.1:9",
+        identity.public(),
+        SHORT_CONNECT,
+        Keepalive::default(),
+    )
+    .await
+    .expect_err("plaintext");
     assert_eq!(
         refused,
         DialError::Endpoint {
@@ -204,7 +214,7 @@ async fn test_an_endpoint_that_is_not_a_url_of_host_and_port_is_refused() {
         "https://127.0.0.1:9/x",
         "ftp://127.0.0.1:9",
     ] {
-        let refused = pinned_channel(text, identity.public(), SHORT_CONNECT)
+        let refused = pinned_channel(text, identity.public(), SHORT_CONNECT, Keepalive::default())
             .await
             .expect_err(text);
         assert!(
@@ -265,7 +275,12 @@ async fn test_a_server_that_never_answers_the_handshake_is_given_up_on_at_the_co
     let started = std::time::Instant::now();
     let refused = tokio::time::timeout(
         BOUND,
-        pinned_channel(&url(addr), identity.public(), SHORT_CONNECT),
+        pinned_channel(
+            &url(addr),
+            identity.public(),
+            SHORT_CONNECT,
+            Keepalive::default(),
+        ),
     )
     .await
     .expect("the dial ends at its own timeout, not the test's bound")
@@ -293,7 +308,12 @@ async fn test_a_certificate_that_is_no_certificate_cannot_be_a_root() {
     let served = serve(&identity, LOOPBACK).await;
     let refused = tokio::time::timeout(
         BOUND,
-        pinned_channel(&url(served.addr), &not_x509, Duration::from_secs(10)),
+        pinned_channel(
+            &url(served.addr),
+            &not_x509,
+            Duration::from_secs(10),
+            Keepalive::default(),
+        ),
     )
     .await
     .expect("ends")
@@ -418,4 +438,115 @@ fn test_the_kind_is_read_from_the_operating_systems_error_in_the_chain_of_causes
     }
     let no_io = Wrapping(Box::new(std::fmt::Error));
     assert_eq!(super::connect_kind(&no_io), ConnectKind::Unfinished);
+}
+
+/// A TCP proxy to `target` that can be paused: paused, it forwards nothing more
+/// in either direction and closes nothing, as a peer that was frozen or a bridge
+/// that dropped its traffic silently does.
+struct Proxy {
+    addr: SocketAddr,
+    pause: tokio::sync::watch::Sender<bool>,
+}
+
+async fn proxy_to(target: SocketAddr) -> Proxy {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Resolves once the proxy is paused.
+    async fn pause_requested(paused: &mut tokio::sync::watch::Receiver<bool>) {
+        loop {
+            let is_paused = *paused.borrow();
+            if is_paused {
+                return;
+            }
+            if paused.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    async fn forward(
+        mut from: tokio::net::tcp::OwnedReadHalf,
+        mut to: tokio::net::tcp::OwnedWriteHalf,
+        mut paused: tokio::sync::watch::Receiver<bool>,
+    ) {
+        let mut buffer = [0u8; 8192];
+        loop {
+            let read = tokio::select! {
+                read = from.read(&mut buffer) => read,
+                () = pause_requested(&mut paused) => {
+                    // Held open and silent, for the test's life.
+                    std::future::pending::<()>().await;
+                    return;
+                }
+            };
+            match read {
+                Ok(0) | Err(_) => return,
+                Ok(read) => {
+                    if to.write_all(&buffer[..read]).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind((LOOPBACK, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (pause, paused) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        while let Ok((client, _)) = listener.accept().await {
+            let Ok(server) = tokio::net::TcpStream::connect(target).await else {
+                continue;
+            };
+            let (client_read, client_write) = client.into_split();
+            let (server_read, server_write) = server.into_split();
+            tokio::spawn(forward(client_read, server_write, paused.clone()));
+            tokio::spawn(forward(server_read, client_write, paused.clone()));
+        }
+    });
+    Proxy { addr, pause }
+}
+
+/// A server that stops answering without closing is found by the channel: a
+/// stream open on it ends (an error or its end) within the keepalive's bound
+/// instead of waiting for a peer that is not there. The paused server is a real
+/// one behind a proxy that holds its traffic and closes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_server_that_stops_answering_ends_the_streams_open_on_it() {
+    let identity = identity_for(LOOPBACK);
+    let served = serve(&identity, LOOPBACK).await;
+    let proxy = proxy_to(served.addr).await;
+    let keepalive = Keepalive::new(Duration::from_millis(100), Duration::from_millis(100));
+    let channel = tokio::time::timeout(
+        BOUND,
+        pinned_channel(
+            &url(proxy.addr),
+            identity.public(),
+            Duration::from_secs(10),
+            keepalive,
+        ),
+    )
+    .await
+    .expect("the dial ends")
+    .expect("the pinned certificate is trusted");
+    let mut watching = HealthClient::with_interceptor(channel, BearerInterceptor::new(&token()))
+        .watch(HealthCheckRequest {
+            service: String::new(),
+        })
+        .await
+        .expect("a stream is opened")
+        .into_inner();
+    watching
+        .message()
+        .await
+        .expect("the first status")
+        .expect("a status");
+    proxy.pause.send(true).unwrap();
+    let ended = tokio::time::timeout(BOUND, watching.message())
+        .await
+        .expect("the stream ends instead of waiting on a server that went silent");
+    assert!(
+        !matches!(ended, Ok(Some(_))),
+        "no more statuses came: {ended:?}"
+    );
 }

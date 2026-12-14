@@ -13,6 +13,10 @@
 //!   (`local-tls`).
 //! - **No downgrade.** An `http://` endpoint, or any URL that is not
 //!   `https://<host>:<port>`, is refused before anything is dialed.
+//! - **Keepalive.** The channel pings its connection (HTTP/2 PING,
+//!   [`local_record::Keepalive`]), idle or not, so a server that stops
+//!   answering without closing is found and the calls and streams on the
+//!   channel fail within the keepalive's bound.
 //! - **The bearer** rides as `authorization: Bearer <token>`, sensitive
 //!   (never shown by a tracing layer), and replaces any value the request
 //!   already carried.
@@ -25,17 +29,21 @@ use bearer_token::Token;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{ConnectKind, DialError, DOCS, EN_US};
-use local_record::PublicCert;
+use local_record::{Keepalive, PublicCert};
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::Channel;
 
 /// A channel to the instance at `endpoint` (`https://<host>:<port>`),
 /// connected, trusting `cert` alone, its handshake and connection given
-/// `connect_timeout`.
+/// `connect_timeout`. The channel pings its connection by `keepalive`, idle or
+/// not, so a server that stops answering without closing is found and the
+/// calls on the channel fail instead of waiting for it. The setting is a
+/// required argument, so no channel is dialed without one.
 pub async fn pinned_channel(
     endpoint: &str,
     cert: &PublicCert,
     connect_timeout: Duration,
+    keepalive: Keepalive,
 ) -> Result<Channel, DialError> {
     use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
     let dial =
@@ -55,7 +63,10 @@ pub async fn pinned_channel(
         .map_err(|e| DialError::Tls {
             ext_err_txt: e.to_string(),
         })?
-        .connect_timeout(connect_timeout);
+        .connect_timeout(connect_timeout)
+        .http2_keep_alive_interval(keepalive.interval)
+        .keep_alive_timeout(keepalive.timeout)
+        .keep_alive_while_idle(true);
     endpoint.connect().await.map_err(|e| connect(&e))
 }
 

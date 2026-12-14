@@ -16,6 +16,10 @@
 //! - An endpoint is `https://<host>:<port>` and nothing else: no plaintext,
 //!   no path, no port 0 ([`parse_endpoint`]).
 //!
+//! - The keepalive every server and client of the transport uses is one
+//!   setting ([`Keepalive`]): HTTP/2 PING, so a peer that goes silent without
+//!   closing is found within thirty to sixty seconds.
+//!
 //! A [`TlsIdentity`] (certificate and key) is the one type from the mint that
 //! makes it to the server that serves with it.
 //!
@@ -26,6 +30,7 @@ mod cert;
 mod endpoint;
 mod error;
 mod identity;
+mod keepalive;
 mod record;
 
 pub use cert::PublicCert;
@@ -34,4 +39,5 @@ pub use endpoint::{endpoint_url, parse_endpoint, Dial};
 pub use error::diagnostic_samples;
 pub use error::{CertError, EndpointError, DOCS, EN_US};
 pub use identity::TlsIdentity;
+pub use keepalive::{Keepalive, KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT};
 pub use record::{Fields, Record, RecordExtra, FORMAT};

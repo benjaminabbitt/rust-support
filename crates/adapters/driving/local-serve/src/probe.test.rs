@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bearer_token::Token;
 use http_body_util::BodyExt;
-use local_record::TlsIdentity;
+use local_record::{Keepalive, TlsIdentity};
 use local_tls::{mint, CertNames};
 use tokio::sync::{mpsc, Notify};
 use tonic::body::Body;
@@ -194,7 +194,12 @@ impl World {
     pub async fn pinning(&self, identity: &TlsIdentity) -> Result<Channel, local_dial::DialError> {
         tokio::time::timeout(
             BOUND,
-            local_dial::pinned_channel(&self.url(), identity.public(), Duration::from_secs(10)),
+            local_dial::pinned_channel(
+                &self.url(),
+                identity.public(),
+                Duration::from_secs(10),
+                Keepalive::default(),
+            ),
         )
         .await
         .expect("the dial ends")
@@ -266,6 +271,7 @@ pub async fn nobody_answers(addr: SocketAddr, identity: &TlsIdentity) {
             &format!("https://{addr}"),
             identity.public(),
             Duration::from_secs(10),
+            Keepalive::default(),
         ),
     )
     .await

@@ -3,6 +3,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use local_record::Keepalive;
+
 /// How long the open calls have to finish when a server is stopped without a
 /// grace of its own ([`crate::LocalServer::stop`]).
 pub const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -33,6 +35,10 @@ pub struct Limits {
     pub request_timeout: Duration,
     pub max_concurrent_streams: NonZeroU32,
     pub tls_handshake_timeout: Duration,
+    /// HTTP/2 PING keepalive: a client that stops answering without closing
+    /// (a paused process, a connection dropped silently) is found and its
+    /// connection closed, so the streams it held end.
+    pub keepalive: Keepalive,
 }
 
 impl Default for Limits {
@@ -41,6 +47,7 @@ impl Default for Limits {
             request_timeout: REQUEST_TIMEOUT,
             max_concurrent_streams: NonZeroU32::new(MAX_CONCURRENT_STREAMS).unwrap(),
             tls_handshake_timeout: TLS_HANDSHAKE_TIMEOUT,
+            keepalive: Keepalive::default(),
         }
     }
 }

@@ -23,7 +23,10 @@
 //!   beside them (open, as above), SERVING once bound ([`LocalServer::health`] sets the status
 //!   of each service).
 //! - **Limits** ([`Limits`]): a request timeout, a cap on the streams of one
-//!   connection and a TLS handshake timeout. Handshakes run concurrently, so a
+//!   connection, a TLS handshake timeout and HTTP/2 PING keepalive
+//!   ([`local_record::Keepalive`]: a peer that stops answering without closing
+//!   is found within thirty to sixty seconds and its connection closed, so
+//!   the streams it held end). Handshakes run concurrently, so a
 //!   peer that never handshakes delays no other. [`LocalServer::limits`]
 //!   reports the limits a running server serves with. The request timeout
 //!   bounds a unary call whole, but a streaming call only until its response
@@ -132,6 +135,8 @@ impl ServerBuilder {
             .map_err(|_| ServeError::Tls)?
             .timeout(self.limits.request_timeout)
             .max_concurrent_streams(self.limits.max_concurrent_streams.get())
+            .http2_keepalive_interval(Some(self.limits.keepalive.interval))
+            .http2_keepalive_timeout(Some(self.limits.keepalive.timeout))
             .layer(TrackLayer(Arc::clone(&live)))
             .layer(BearerLayer::new(self.bearer));
         let bind = |e: std::io::Error| ServeError::Bind {
