@@ -157,7 +157,7 @@ fn each_kind_of_edit_is_made_or_refused() {
             value: Value::Map(vec![("k".into(), Value::Int(1))])
         }])
         .unwrap(),
-        text.replace("{a = 1}\n", "{a = 1}\n\n[t.sub]\nk = 1\n")
+        text.replace("{a = 1}\n", "{a = 1}\nsub = { k = 1 }\n")
     );
     assert_eq!(
         apply(&[Edit::Insert {
@@ -548,5 +548,110 @@ fn toml_creates_a_file_with_no_stamp() {
         Toml,
         "/p.toml",
         "version = \"1.0.0\"\n\n[settings]\nport = 80\n",
+    );
+}
+
+// ---- the form a new table takes ---------------------------------------------
+
+fn insert(text: &str, path: &str, value: Value) -> String {
+    Toml.apply_text(
+        text,
+        &[Edit::Insert {
+            path: p(path),
+            value,
+        }],
+    )
+    .unwrap()
+}
+
+fn map(entries: &[(&str, Value)]) -> Value {
+    Value::Map(
+        entries
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_small_table_of_values_added_under_a_section_is_written_inline() {
+    let out = insert(
+        "[t]\na = 1\n",
+        "t.dep",
+        map(&[("pinned", Value::Bool(true))]),
+    );
+
+    assert_eq!(out, "[t]\na = 1\ndep = { pinned = true }\n");
+}
+
+#[test]
+fn a_new_table_holding_only_tables_has_no_header_of_its_own() {
+    let out = insert(
+        "a = 1\n",
+        "dir",
+        map(&[("/p", map(&[("dep", map(&[("pinned", Value::Bool(true))]))]))]),
+    );
+
+    assert_eq!(out, "a = 1\n\n[dir.\"/p\"]\ndep = { pinned = true }\n");
+}
+
+#[test]
+fn a_new_section_holds_its_small_tables_of_values_inline() {
+    let out = insert(
+        "a = 1\n",
+        "n",
+        map(&[("x", Value::Int(1)), ("sub", map(&[("k", Value::Int(1))]))]),
+    );
+
+    assert_eq!(out, "a = 1\n\n[n]\nx = 1\nsub = { k = 1 }\n");
+}
+
+#[test]
+fn a_table_of_values_added_at_the_top_level_is_a_section() {
+    let out = insert("a = 1\n", "t", map(&[("k", Value::Int(1))]));
+
+    assert_eq!(out, "a = 1\n\n[t]\nk = 1\n");
+}
+
+#[test]
+fn a_table_of_more_than_three_values_is_a_section() {
+    let four = map(&[
+        ("a", Value::Int(1)),
+        ("b", Value::Int(2)),
+        ("c", Value::Int(3)),
+        ("d", Value::Int(4)),
+    ]);
+
+    let out = insert("[t]\nx = 1\n", "t.sub", four);
+
+    assert_eq!(out, "[t]\nx = 1\n\n[t.sub]\na = 1\nb = 2\nc = 3\nd = 4\n");
+}
+
+#[test]
+fn a_table_whose_inline_line_passes_eighty_characters_is_a_section() {
+    let long = "x".repeat(60);
+    let wide = map(&[("path", Value::Str(long.clone()))]);
+
+    let out = insert("[t]\nx = 1\n", "t.sub", wide);
+
+    assert_eq!(out, format!("[t]\nx = 1\n\n[t.sub]\npath = \"{long}\"\n"));
+}
+
+#[test]
+fn a_new_table_of_small_tables_is_their_section_and_each_is_inline() {
+    // The new table holds only tables, each a small table of values: it
+    // is their section, and each is a line in it.
+    let out = insert(
+        "[dir]\n",
+        "dir.\"/p\"",
+        map(&[
+            ("a", map(&[("pinned", Value::Bool(true))])),
+            ("b", map(&[("pinned", Value::Bool(true))])),
+        ]),
+    );
+
+    assert_eq!(
+        out,
+        "[dir]\n\n[dir.\"/p\"]\na = { pinned = true }\nb = { pinned = true }\n"
     );
 }
