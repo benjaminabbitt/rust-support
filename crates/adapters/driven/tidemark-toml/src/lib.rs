@@ -8,7 +8,12 @@
 //!   literal where it can). Any other edit is made on `toml_edit`'s
 //!   format-preserving document: a value's decor (the space around it and
 //!   the comment after it) kept, a key renamed in its place, a new key
-//!   appended to its table, a new table a section of its own. Either way the
+//!   appended to its table. A new table is a section of its own, except: a
+//!   small table of values (at most three, its line within 80 characters)
+//!   added under a section is a line in it (`dep = { pinned = true }`), and
+//!   a new table holding only tables has no header of its own when it is at
+//!   the top level or none of them is so written (the tables right under a
+//!   new headerless table are sections). Either way the
 //!   line ends the file has (`\r\n` or `\n`) and whether it ends in one are
 //!   restored, and the text must read back as the edits leave the tree
 //!   (`tidemark-files` checks), or nothing is written. TOML has no null,
@@ -137,6 +142,70 @@ fn item_of(value: &Value) -> Option<Item> {
         }
         _ => value_of(value).map(Item::Value),
     }
+}
+
+/// Most values a new table may hold and still be written inline.
+const INLINE_MAX_KEYS: usize = 3;
+/// The widest line (`key = { ... }`) a new inline table may make.
+const INLINE_MAX_WIDTH: usize = 80;
+
+/// Where a new table is put.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    /// At the top level.
+    Top,
+    /// In a section: a table with a header.
+    Section,
+    /// In a table with no header.
+    Headerless,
+}
+
+/// A new table's form, at `key`, put at `place`: inline when it is a small
+/// table of values in a section. Else a section, its own tables shaped the
+/// same way; one holding only tables has no header when it is at the top
+/// level or none of them is inline.
+fn shaped(key: &str, item: Item, place: Place) -> Item {
+    let Item::Table(mut table) = item else {
+        return item;
+    };
+    if place == Place::Section {
+        if let Some(inline) = small_inline(key, &table) {
+            return Item::Value(inline.into());
+        }
+    }
+    let only_tables = !table.is_empty() && table.iter().all(|(_, item)| item.is_table());
+    let headerless = only_tables
+        && (place == Place::Top
+            || !table.iter().any(|(k, item)| {
+                item.as_table()
+                    .is_some_and(|t| small_inline(k, t).is_some())
+            }));
+    let inner = if headerless {
+        Place::Headerless
+    } else {
+        Place::Section
+    };
+    // Each entry taken out and put back in turn: the order is kept.
+    let keys: Vec<String> = table.iter().map(|(k, _)| k.to_string()).collect();
+    for k in keys {
+        if let Some(child) = table.remove(&k) {
+            table.insert(&k, shaped(&k, child, inner));
+        }
+    }
+    table.set_implicit(headerless);
+    Item::Table(table)
+}
+
+/// `table` inline, when it holds only values, few enough, and its line is
+/// narrow enough.
+fn small_inline(key: &str, table: &Table) -> Option<InlineTable> {
+    if table.len() > INLINE_MAX_KEYS || !table.iter().all(|(_, item)| item.is_value()) {
+        return None;
+    }
+    let mut inline = table.clone().into_inline_table();
+    inline.fmt();
+    let line = format!("{} = {inline}", Key::new(key).display_repr());
+    (line.chars().count() <= INLINE_MAX_WIDTH).then_some(inline)
 }
 
 /// One step into an item.
@@ -319,6 +388,22 @@ fn apply_one(doc: &mut DocumentMut, tree: &Value, edit: &Edit) -> Result<(), Fil
         Edit::Set { path, value } => set(doc, path, value, edit),
         Edit::Insert { path, value } => {
             let item = item_of(value).ok_or_else(|| unsupported(edit))?;
+            let item = match path.split_last() {
+                Some((above, Segment::Key(key))) => {
+                    let place = if above.is_root() {
+                        Place::Top
+                    } else if item_at(doc, &above)
+                        .and_then(|i| i.as_table())
+                        .is_some_and(|t| !t.is_implicit())
+                    {
+                        Place::Section
+                    } else {
+                        Place::Headerless
+                    };
+                    shaped(key, item, place)
+                }
+                _ => item,
+            };
             put(doc, path, None, item, edit)
         }
         Edit::Remove { path } => take(doc, path, edit).map(drop),

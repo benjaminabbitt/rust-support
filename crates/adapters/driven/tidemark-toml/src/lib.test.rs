@@ -629,7 +629,7 @@ fn a_table_of_more_than_three_values_is_a_section() {
 
 #[test]
 fn a_table_whose_inline_line_passes_eighty_characters_is_a_section() {
-    let long = "x".repeat(60);
+    let long = "x".repeat(70);
     let wide = map(&[("path", Value::Str(long.clone()))]);
 
     let out = insert("[t]\nx = 1\n", "t.sub", wide);
@@ -654,4 +654,15 @@ fn a_new_table_of_small_tables_is_their_section_and_each_is_inline() {
         out,
         "[dir]\n\n[dir.\"/p\"]\na = { pinned = true }\nb = { pinned = true }\n"
     );
+}
+
+#[test]
+fn a_small_table_of_values_under_a_new_headerless_table_is_a_section() {
+    let out = insert(
+        "a = 1\n",
+        "dir",
+        map(&[("/p", map(&[("dep", Value::Str("label".into()))]))]),
+    );
+
+    assert_eq!(out, "a = 1\n\n[dir.\"/p\"]\ndep = \"label\"\n");
 }
