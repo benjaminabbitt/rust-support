@@ -80,3 +80,25 @@ fn test_a_fingerprint_is_written_as_its_text() {
         "\"v1:dea8dec8311a437106971a4348e6f360\""
     );
 }
+
+/// A list is hashed as its errors' codes in order, each followed by a NUL
+/// (`demo-gap\0errors\0ldemo-first\0demo-then\0`, computed apart from this
+/// crate): the same errors in another order are another problem, since the
+/// first is the one that started it.
+#[test]
+fn test_a_list_is_hashed_as_its_codes_in_order() {
+    let listed = |codes: [&'static str; 2]| {
+        Report::new("demo-gap")
+            .arg(
+                "errors",
+                coded_diagnostic::Arg::list(&codes.map(Report::new)),
+            )
+            .with_identity(["errors"])
+    };
+    let print = Fingerprint::of(&listed(["demo-first", "demo-then"])).expect("an identity");
+    assert_eq!(print.to_string(), "v1:1de87dd7a051b41345e18aa4503e6be1");
+    assert_ne!(
+        Fingerprint::of(&listed(["demo-then", "demo-first"])),
+        Some(print)
+    );
+}

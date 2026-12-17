@@ -10,9 +10,10 @@ use serde::{Serialize, Serializer};
 /// [`identity`](Diagnostic::identity) names. The hashed bytes are the code,
 /// then for each identity name, in the order the diagnostic declares them:
 /// a NUL, the name, a NUL, one byte for the arg's kind (`i` an integer, `u`
-/// an unsigned one, `s` text, `n` a nested cause, `-` an arg the diagnostic
-/// lacks) and its value (an integer in decimal, text as it is, a nested
-/// cause as its code, nothing for a missing arg). A diagnostic that names no
+/// an unsigned one, `s` text, `n` a nested cause, `l` a list of errors, `-`
+/// an arg the diagnostic lacks) and its value (an integer in decimal, text
+/// as it is, a nested cause as its code, a list its errors' codes in order,
+/// each followed by a NUL, nothing for a missing arg). A diagnostic that names no
 /// identity has no fingerprint.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fingerprint(u128);
@@ -45,6 +46,10 @@ fn kind_and_value(arg: &Arg) -> (u8, String) {
         Arg::Uint(n) => (b'u', n.to_string()),
         Arg::Str(text) => (b's', text.clone()),
         Arg::Nested(cause) => (b'n', cause.code().to_string()),
+        Arg::List(errors) => (
+            b'l',
+            errors.iter().map(|e| format!("{}\0", e.code())).collect(),
+        ),
     }
 }
 

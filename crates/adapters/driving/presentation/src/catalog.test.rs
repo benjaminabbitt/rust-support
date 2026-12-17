@@ -39,6 +39,34 @@ fn test_a_nested_cause_is_rendered_from_the_catalog_too() {
     );
 }
 
+/// A list fills its placeable with each error's own message, in order:
+/// the error that started it comes first and none hides another.
+#[test]
+fn test_a_list_is_each_errors_message_in_order() {
+    let gave_up = Report::new("demo-gave-up").arg("attempts", 2u32).arg(
+        "error",
+        coded_diagnostic::Arg::list(&[busy(), Report::new("demo-busy").arg("path", "/wal")]),
+    );
+    assert_eq!(
+        catalog().message(&gave_up),
+        "gave up after 2 attempts: the store /db is busy; the store /wal is busy"
+    );
+}
+
+/// A list no catalog has a message for is its length under its name, then
+/// each error as a nested cause under `<name>.<index>`.
+#[test]
+fn test_a_list_no_catalog_has_is_its_length_then_each_error_by_index() {
+    let unknown = Report::new("demo-unknown").arg(
+        "errors",
+        coded_diagnostic::Arg::list(&[busy(), Report::new("demo-x").arg("n", 3u64)]),
+    );
+    assert_eq!(
+        catalog().message(&unknown),
+        "demo-unknown errors=[2] errors.0=demo-busy errors.0.path=/db errors.1=demo-x errors.1.n=3"
+    );
+}
+
 // No English crosses. A diagnostic no catalog has a message for is shown
 // as its key and args (as coded-diagnostic's `display` writes it), never English: a
 // text value is quoted where it would not parse back, a nested cause is

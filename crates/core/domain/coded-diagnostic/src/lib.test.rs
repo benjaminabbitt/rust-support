@@ -288,3 +288,59 @@ fn test_report_of_a_nested_cause_keeps_the_cause_severity() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A list keeps every error in the order it happened, through a report and
+/// back, so the error that started it is never replaced by a later one
+/// (the failure of its cleanup, say).
+#[test]
+fn test_a_report_captures_a_list_in_order() {
+    let r = Report::new("test-outer").arg(
+        "errors",
+        Arg::list(&[
+            Report::new("test-first").arg("at", 3u64),
+            Report::new("test-then").arg("cause", Arg::nested(&Inner)),
+        ]),
+    );
+    let again = Report::of(&r);
+    assert_eq!(again, r);
+    match &again.args()[..] {
+        [("errors", Arg::List(errors))] => {
+            let codes: Vec<&str> = errors.iter().map(|e| e.code()).collect();
+            assert_eq!(codes, ["test-first", "test-then"]);
+            assert!(matches!(errors[0].args()[..], [("at", Arg::Uint(3))]));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Two lists that differ only in order are two reports: the order is part
+/// of what happened.
+#[test]
+fn test_a_list_in_another_order_is_another_report() {
+    let a = Report::new("test-a");
+    let b = Report::new("test-b");
+    let ab = Report::new("test-outer").arg("errors", Arg::list(&[a.clone(), b.clone()]));
+    let ba = Report::new("test-outer").arg("errors", Arg::list(&[b, a]));
+    assert_ne!(ab, ba);
+}
+
+/// A list displays as its length under its name, then each error as a
+/// nested cause under `<name>.<index>`: every error is in the log line, in
+/// order, and an empty list still shows its arg.
+#[test]
+fn test_a_list_displays_its_length_then_each_error_under_its_index() {
+    let r = Report::new("test-outer").arg(
+        "errors",
+        Arg::list(&[
+            Report::new("test-first").arg("at", 3u64),
+            Report::new("test-then").arg("cause", Arg::nested(&Inner)),
+        ]),
+    );
+    assert_eq!(
+        r.to_string(),
+        "test-outer errors=[2] errors.0=test-first errors.0.at=3 \
+         errors.1=test-then errors.1.cause=test-inner errors.1.cause.n=3"
+    );
+    let empty = Report::new("test-outer").arg("errors", Arg::List(Vec::new()));
+    assert_eq!(empty.to_string(), "test-outer errors=[0]");
+}

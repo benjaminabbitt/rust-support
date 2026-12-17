@@ -65,7 +65,10 @@
 //!   changes gets a new code.
 //! - **Args carry data, never English.** Numbers, ids, paths and the text
 //!   that was read are args; a phrase a person reads is the catalog's. A
-//!   wrapped cause is [`Arg::Nested`], rendered by the renderer in its turn.
+//!   wrapped cause is [`Arg::Nested`], rendered by the renderer in its turn;
+//!   several errors that happened one after another (a failure, then the
+//!   failure of its cleanup) are [`Arg::List`], in the order they happened,
+//!   each rendered in its turn.
 //! - **Every code has a message,** in every shipped locale, using exactly the
 //!   args the error gives.
 //!
@@ -188,12 +191,27 @@ pub enum Arg {
     Str(String),
     /// A wrapped cause, rendered in its own right.
     Nested(Box<dyn Diagnostic>),
+    /// Several errors, in the order they happened (the first the one that
+    /// started it), each a diagnostic rendered in its own right, as a
+    /// [`Nested`](Arg::Nested) cause is. Never a single error and the one
+    /// before it: every error that happened, none replacing another.
+    List(Vec<Box<dyn Diagnostic>>),
 }
 
 impl Arg {
     /// A wrapped cause, cloned into the arg.
     pub fn nested<D: Diagnostic + Clone + 'static>(cause: &D) -> Arg {
         Arg::Nested(Box::new(cause.clone()))
+    }
+
+    /// Several errors, cloned into the arg in the order given.
+    pub fn list<D: Diagnostic + Clone + 'static>(errors: &[D]) -> Arg {
+        Arg::List(
+            errors
+                .iter()
+                .map(|e| Box::new(e.clone()) as Box<dyn Diagnostic>)
+                .collect(),
+        )
     }
 }
 
@@ -271,6 +289,7 @@ enum Held {
     Uint(u64),
     Str(String),
     Nested(Box<Report>),
+    List(Vec<Report>),
 }
 
 impl Held {
@@ -280,6 +299,7 @@ impl Held {
             Arg::Uint(n) => Held::Uint(n),
             Arg::Str(s) => Held::Str(s),
             Arg::Nested(d) => Held::Nested(Box::new(Report::of(&*d))),
+            Arg::List(ds) => Held::List(ds.iter().map(|d| Report::of(&**d)).collect()),
         }
     }
 
@@ -289,6 +309,11 @@ impl Held {
             Held::Uint(n) => Arg::Uint(*n),
             Held::Str(s) => Arg::Str(s.clone()),
             Held::Nested(r) => Arg::Nested(r.clone()),
+            Held::List(rs) => Arg::List(
+                rs.iter()
+                    .map(|r| Box::new(r.clone()) as Box<dyn Diagnostic>)
+                    .collect(),
+            ),
         }
     }
 }
@@ -376,7 +401,9 @@ impl fmt::Display for Report {
 /// `d` as every error displays itself: its code,
 /// then ` name=value` for each arg in order, a wrapped cause as its code
 /// under the arg's name and each of its own args under `<name>.<arg>`, as
-/// a cause is flattened on the wire, a text value quoted where it
+/// a cause is flattened on the wire, a list as its length in brackets
+/// under the arg's name (`errors=[2]`) and each of its errors as a wrapped
+/// cause under `<name>.<index>`, from 0, a text value quoted where it
 /// would not parse back ([`quote`]). Never English: an error's `Display`
 /// calls this.
 pub fn display(d: &dyn Diagnostic, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -391,13 +418,23 @@ fn write_args(d: &dyn Diagnostic, prefix: &str, f: &mut fmt::Formatter<'_>) -> f
             Arg::Int(n) => write!(f, " {prefix}{name}={n}")?,
             Arg::Uint(n) => write!(f, " {prefix}{name}={n}")?,
             Arg::Str(s) => write!(f, " {prefix}{name}={}", quote(&s))?,
-            Arg::Nested(cause) => {
-                write!(f, " {prefix}{name}={}", cause.code())?;
-                write_args(cause.as_ref(), &format!("{prefix}{name}."), f)?;
+            Arg::Nested(cause) => write_cause(cause.as_ref(), &format!("{prefix}{name}"), f)?,
+            Arg::List(errors) => {
+                write!(f, " {prefix}{name}=[{}]", errors.len())?;
+                for (i, error) in errors.iter().enumerate() {
+                    write_cause(error.as_ref(), &format!("{prefix}{name}.{i}"), f)?;
+                }
             }
         }
     }
     Ok(())
+}
+
+/// A wrapped cause under the arg `name`: its code, then its args under
+/// `<name>.`.
+fn write_cause(cause: &dyn Diagnostic, name: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, " {name}={}", cause.code())?;
+    write_args(cause, &format!("{name}."), f)
 }
 
 /// `value` as a code-plus-args display writes it: bare,

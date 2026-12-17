@@ -56,3 +56,28 @@ fn test_an_unknown_code_keeps_its_code_and_args_and_its_message_is_them_never_en
         )
     );
 }
+
+/// A list is an array of causes in its own order, each with its code, args
+/// and message, so a reader of the JSON sees every error, the first first.
+#[test]
+fn test_a_list_is_an_array_of_causes_in_order() {
+    let listed = Report::new("demo-gave-up")
+        .arg("attempts", 2u32)
+        .arg("offset", 0i64)
+        .arg(
+            "error",
+            Arg::list(&[
+                Report::new("demo-busy").arg("path", "/db"),
+                Report::new("demo-bare"),
+            ]),
+        );
+    assert_eq!(
+        json_of(&listed),
+        concat!(
+            r#"{"code":"demo-gave-up","args":{"attempts":2,"offset":0,"error":["#,
+            r#"{"code":"demo-busy","args":{"path":"/db"},"message":"the store /db is busy"},"#,
+            r#"{"code":"demo-bare","args":{},"message":"nothing to say"}]},"#,
+            r#""message":"gave up after 2 attempts at 0: the store /db is busy; nothing to say"}"#,
+        )
+    );
+}

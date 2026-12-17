@@ -1,4 +1,5 @@
-//! A diagnostic's args as JSON, a nested cause as its code, args and message.
+//! A diagnostic's args as JSON, a nested cause as its code, args and message,
+//! a list as an array of such causes, in order.
 
 use coded_diagnostic::{Arg, Diagnostic};
 use serde::ser::{SerializeMap, Serializer};
@@ -15,7 +16,8 @@ use crate::Catalog;
 /// ```
 ///
 /// `args` keeps the diagnostic's own order and is `{}` when it has none; a
-/// nested cause is a `Cause` in its turn.
+/// nested cause is a `Cause` in its turn, and a list an array of them in
+/// its order.
 #[derive(Serialize, Clone, Debug)]
 pub(crate) struct Cause {
     code: String,
@@ -33,6 +35,7 @@ enum Value {
     Uint(u64),
     Str(String),
     Nested(Box<Cause>),
+    List(Vec<Cause>),
 }
 
 impl Cause {
@@ -45,7 +48,8 @@ impl Cause {
     }
 }
 
-/// `d`'s args in its own order, a nested cause a [`Cause`].
+/// `d`'s args in its own order, a nested cause a [`Cause`], a list of
+/// errors an array of them.
 pub(crate) fn args_of(catalog: &Catalog, d: &dyn Diagnostic) -> Args {
     let args = d
         .args()
@@ -56,6 +60,12 @@ pub(crate) fn args_of(catalog: &Catalog, d: &dyn Diagnostic) -> Args {
                 Arg::Uint(n) => Value::Uint(n),
                 Arg::Str(s) => Value::Str(s),
                 Arg::Nested(cause) => Value::Nested(Box::new(Cause::of(catalog, &*cause))),
+                Arg::List(errors) => Value::List(
+                    errors
+                        .iter()
+                        .map(|error| Cause::of(catalog, &**error))
+                        .collect(),
+                ),
             };
             (name.to_string(), value)
         })

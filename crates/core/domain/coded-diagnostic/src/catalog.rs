@@ -295,7 +295,8 @@ pub fn check_page(krate: &str, ftl: &str, on_disk: &str) -> Vec<Problem> {
 
 /// `d` through the catalog `ftl`: its message there, each `{ $name }` the
 /// value of its arg `name` (a number in digits, a text as it is, a nested
-/// cause as its own `Display`). A code with no message in `ftl`, or one this
+/// cause as its own `Display`, a list each of its errors' `Display` in
+/// order, `; ` between). A code with no message in `ftl`, or one this
 /// cannot fill without a Fluent library (a value over several lines, a
 /// placeable that is no variable, or a variable `d` has no arg for), is
 /// shown as its code and args ([`display`](crate::display)), never guessed.
@@ -337,10 +338,20 @@ fn filled(mut text: &str, args: &[(&str, Arg)]) -> Option<String> {
             Arg::Uint(n) => out.push_str(&n.to_string()),
             Arg::Str(s) => out.push_str(s),
             Arg::Nested(cause) => out.push_str(&cause.to_string()),
+            Arg::List(errors) => out.push_str(&listed(errors)),
         }
         text = after;
     }
     (!text.contains('}')).then(|| out + text)
+}
+
+/// A list's errors, each as its code and args, in order, `; ` between.
+fn listed(errors: &[Box<dyn Diagnostic>]) -> String {
+    errors
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// kebab-case, starting with `krate` and a dash.
@@ -366,8 +377,9 @@ impl fmt::Display for Keyed<'_> {
 }
 
 /// Check `samples`, one value of every error of the crate `krate`, against
-/// its catalog `ftl`. A nested cause whose code is the crate's is checked
-/// too (and counts as sampled); one of another crate's is that crate's to
+/// its catalog `ftl`. A nested cause, or an error in a list, whose code is
+/// the crate's is checked too (and counts as sampled); one of another
+/// crate's is that crate's to
 /// check. Empty when they agree. A catalog that does not parse is reported
 /// alone.
 pub fn check(krate: &str, ftl: &str, samples: &[Box<dyn Diagnostic>]) -> Vec<Problem> {
@@ -427,9 +439,10 @@ fn one(
     }
     tags_and_identity(d, &code, &names, problems);
     seen.insert(code);
-    let nested = args.iter().filter_map(|(_, arg)| match arg {
-        Arg::Nested(inner) => Some(&**inner),
-        _ => None,
+    let nested = args.iter().flat_map(|(_, arg)| match arg {
+        Arg::Nested(inner) => vec![&**inner],
+        Arg::List(errors) => errors.iter().map(|e| &**e).collect(),
+        _ => Vec::new(),
     });
     for inner in nested.chain(d.related()) {
         if inner.code().starts_with(&format!("{krate}-")) {

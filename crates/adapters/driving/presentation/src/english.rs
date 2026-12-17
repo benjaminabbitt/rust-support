@@ -1,7 +1,8 @@
 //! Test support, behind the `test-support` feature, for every crate whose
 //! tests hold a diagnostic's English to an expected text: a diagnostic's
 //! en-US message, rendered from catalogs (each a crate's `EN_US` text) as
-//! an edge renders it, its nested causes too. A code no catalog has is its
+//! an edge renders it, its nested causes and listed errors too (a list each
+//! error's message in order, `; ` between). A code no catalog has is its
 //! key and args, as an edge shows it. `english_for!(&[...catalogs])` gives
 //! every diagnostic an `english()` method over those catalogs.
 
@@ -34,6 +35,12 @@ fn render(bundle: &FluentBundle<FluentResource>, d: &dyn Diagnostic) -> String {
             Arg::Uint(n) => (n as f64).into(),
             Arg::Str(s) => s.into(),
             Arg::Nested(cause) => render(bundle, &*cause).into(),
+            Arg::List(errors) => errors
+                .iter()
+                .map(|error| render(bundle, &**error))
+                .collect::<Vec<_>>()
+                .join("; ")
+                .into(),
         };
         args.set(name, value);
     }
@@ -92,3 +99,7 @@ macro_rules! english_for {
         }
     };
 }
+
+#[cfg(test)]
+#[path = "english.test.rs"]
+mod tests;

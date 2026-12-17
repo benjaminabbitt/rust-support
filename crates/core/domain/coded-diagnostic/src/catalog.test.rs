@@ -575,3 +575,50 @@ fn test_check_page_of_a_catalog_that_does_not_parse_is_that_alone() {
         [Problem::Syntax { line: 1 }]
     );
 }
+
+// ------------------------------------------------------------------- lists
+
+/// A list's errors are judged as a nested cause is: each of the crate's
+/// own is sampled through its holder and its args held to the catalog, or
+/// an error that only ever travels in a list (a cleanup's failure after the
+/// failure it cleaned up) would never be checked.
+#[test]
+fn test_check_judges_each_error_of_a_list_like_a_nested_cause() {
+    let catalog = "demo-outer = outer { $errors }\ndemo-first = first\ndemo-then = then { $n }\n";
+    let first = Report::new("demo-first");
+    let then = Report::new("demo-then").arg("wrong", 1u32);
+    let foreign = Report::new("adapter-io").arg("errno", 5u32);
+    let listed = Arg::List(vec![
+        Box::new(first) as Box<dyn Diagnostic>,
+        Box::new(then),
+        Box::new(foreign),
+    ]);
+    let samples = [boxed(Report::new("demo-outer").arg("errors", listed))];
+    let s = |x: &str| x.to_string();
+    assert_eq!(
+        check("demo", catalog, &samples),
+        [Problem::ArgsDiffer {
+            code: s("demo-then"),
+            message: vec![s("n")],
+            error: vec![s("wrong")],
+        }]
+    );
+}
+
+/// A list fills its placeable with every error, in order: the first (the
+/// one that started it) is never hidden by a later one.
+#[test]
+fn test_render_fills_a_list_with_each_error_in_order() {
+    let ftl = "t-failed = failed: { $errors }\n";
+    let d = Report::new("t-failed").arg(
+        "errors",
+        Arg::list(&[
+            Report::new("t-conflict").arg("at", 3u64),
+            Report::new("t-rollback").arg("why", "disk gone"),
+        ]),
+    );
+    assert_eq!(
+        rendered(ftl, &d),
+        "failed: t-conflict at=3; t-rollback why=\"disk gone\""
+    );
+}

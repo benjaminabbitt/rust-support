@@ -85,7 +85,8 @@ impl Catalog {
     }
 
     /// `d`'s message, filled from its args; a nested cause is its own
-    /// [`message`](Catalog::message). Strict: for a check that every code
+    /// [`message`](Catalog::message), and a list each of its errors'
+    /// messages in order, `; ` between. Strict: for a check that every code
     /// has a message.
     pub fn render(&self, d: &dyn Diagnostic) -> Result<String, Unrendered> {
         let code = d.code();
@@ -185,6 +186,12 @@ impl Catalog {
             Arg::Uint(n) => number(n <= MAX_EXACT, n as f64, n),
             Arg::Str(s) => s.into(),
             Arg::Nested(cause) => self.message(&*cause).into(),
+            Arg::List(errors) => errors
+                .iter()
+                .map(|error| self.message(&**error))
+                .collect::<Vec<_>>()
+                .join("; ")
+                .into(),
         }
     }
 }
@@ -234,7 +241,8 @@ fn offered<'s>(
 /// coded-diagnostic's `display` writes it): its code, then
 /// ` name=value` for each arg in order, a text value quoted where it would
 /// not parse back, a nested cause as its code under the arg's name and each
-/// of its own args under `<name>.`.
+/// of its own args under `<name>.`, a list as its length in brackets under
+/// its name and each error as a nested cause under `<name>.<index>`.
 fn keyed(d: &dyn Diagnostic) -> String {
     let mut out = d.code().to_string();
     write_args(&mut out, d, "");
@@ -248,13 +256,26 @@ fn write_args(out: &mut String, d: &dyn Diagnostic, prefix: &str) {
             Arg::Uint(n) => n.to_string(),
             Arg::Str(s) => coded_diagnostic::quote(&s).into_owned(),
             Arg::Nested(cause) => {
-                out.push_str(&format!(" {prefix}{name}={}", cause.code()));
-                write_args(out, &*cause, &format!("{prefix}{name}."));
+                write_cause(out, &*cause, &format!("{prefix}{name}"));
+                continue;
+            }
+            Arg::List(errors) => {
+                out.push_str(&format!(" {prefix}{name}=[{}]", errors.len()));
+                for (i, error) in errors.iter().enumerate() {
+                    write_cause(out, &**error, &format!("{prefix}{name}.{i}"));
+                }
                 continue;
             }
         };
         out.push_str(&format!(" {prefix}{name}={value}"));
     }
+}
+
+/// A nested cause under the arg `name`: its code, then its args under
+/// `<name>.`.
+fn write_cause(out: &mut String, cause: &dyn Diagnostic, name: &str) {
+    out.push_str(&format!(" {name}={}", cause.code()));
+    write_args(out, cause, &format!("{name}."));
 }
 
 /// A number Fluent can select a plural on, unless it is too large for an
