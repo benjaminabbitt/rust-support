@@ -1,7 +1,7 @@
 //! A diagnostic's message, from the catalogs of the crates it can come
 //! from, in a requested locale or en-US.
 
-use std::fmt::Display;
+use std::fmt::{self, Display};
 
 use coded_diagnostic::{Arg, Diagnostic, Docs, Severity};
 use fluent_bundle::concurrent::FluentBundle;
@@ -237,45 +237,21 @@ fn offered<'s>(
     Ok(offered)
 }
 
-/// `d` as its key and args (as
-/// coded-diagnostic's `display` writes it): its code, then
-/// ` name=value` for each arg in order, a text value quoted where it would
-/// not parse back, a nested cause as its code under the arg's name and each
-/// of its own args under `<name>.`, a list as its length in brackets under
-/// its name and each error as a nested cause under `<name>.<index>`.
+/// `d` as its key and args, as coded-diagnostic's `display` writes it
+/// (whatever `d`'s own `Display` says): its code, then ` name=value` for
+/// each arg in order, a nested cause flattened under the arg's name, a
+/// list in brackets, each error as its code and args, in order.
 fn keyed(d: &dyn Diagnostic) -> String {
-    let mut out = d.code().to_string();
-    write_args(&mut out, d, "");
-    out
+    Keyed(d).to_string()
 }
 
-fn write_args(out: &mut String, d: &dyn Diagnostic, prefix: &str) {
-    for (name, arg) in d.args() {
-        let value = match arg {
-            Arg::Int(n) => n.to_string(),
-            Arg::Uint(n) => n.to_string(),
-            Arg::Str(s) => coded_diagnostic::quote(&s).into_owned(),
-            Arg::Nested(cause) => {
-                write_cause(out, &*cause, &format!("{prefix}{name}"));
-                continue;
-            }
-            Arg::List(errors) => {
-                out.push_str(&format!(" {prefix}{name}=[{}]", errors.len()));
-                for (i, error) in errors.iter().enumerate() {
-                    write_cause(out, &**error, &format!("{prefix}{name}.{i}"));
-                }
-                continue;
-            }
-        };
-        out.push_str(&format!(" {prefix}{name}={value}"));
+/// `d` displayed as coded-diagnostic's `display` writes it.
+struct Keyed<'a>(&'a dyn Diagnostic);
+
+impl Display for Keyed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self.0, f)
     }
-}
-
-/// A nested cause under the arg `name`: its code, then its args under
-/// `<name>.`.
-fn write_cause(out: &mut String, cause: &dyn Diagnostic, name: &str) {
-    out.push_str(&format!(" {name}={}", cause.code()));
-    write_args(out, cause, &format!("{name}."));
 }
 
 /// A number Fluent can select a plural on, unless it is too large for an

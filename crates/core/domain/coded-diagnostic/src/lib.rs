@@ -401,11 +401,12 @@ impl fmt::Display for Report {
 /// `d` as every error displays itself: its code,
 /// then ` name=value` for each arg in order, a wrapped cause as its code
 /// under the arg's name and each of its own args under `<name>.<arg>`, as
-/// a cause is flattened on the wire, a list as its length in brackets
-/// under the arg's name (`errors=[2]`) and each of its errors as a wrapped
-/// cause under `<name>.<index>`, from 0, a text value quoted where it
-/// would not parse back ([`quote`]). Never English: an error's `Display`
-/// calls this.
+/// a cause is flattened on the wire, a list in brackets under the arg's
+/// name, its errors in order with `, ` between, each written as this
+/// writes an error (its code then its args, a list inside it bracketed in
+/// turn: `errors=[first at=3, then errors=[a, b]]`), a text value quoted
+/// where it would not parse back ([`quote`]). Never English: an error's
+/// `Display` calls this.
 pub fn display(d: &dyn Diagnostic, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(d.code())?;
     write_args(d, "", f)
@@ -420,10 +421,8 @@ fn write_args(d: &dyn Diagnostic, prefix: &str, f: &mut fmt::Formatter<'_>) -> f
             Arg::Str(s) => write!(f, " {prefix}{name}={}", quote(&s))?,
             Arg::Nested(cause) => write_cause(cause.as_ref(), &format!("{prefix}{name}"), f)?,
             Arg::List(errors) => {
-                write!(f, " {prefix}{name}=[{}]", errors.len())?;
-                for (i, error) in errors.iter().enumerate() {
-                    write_cause(error.as_ref(), &format!("{prefix}{name}.{i}"), f)?;
-                }
+                write!(f, " {prefix}{name}=")?;
+                write_list(&errors, f)?;
             }
         }
     }
@@ -437,14 +436,31 @@ fn write_cause(cause: &dyn Diagnostic, name: &str, f: &mut fmt::Formatter<'_>) -
     write_args(cause, &format!("{name}."), f)
 }
 
+/// A list's errors in brackets, in order, `, ` between, each displayed in
+/// its own right.
+fn write_list(errors: &[Box<dyn Diagnostic>], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("[")?;
+    for (i, error) in errors.iter().enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        display(error.as_ref(), f)?;
+    }
+    f.write_str("]")
+}
+
 /// `value` as a code-plus-args display writes it: bare,
-/// unless it would not parse back (empty, or holding whitespace, `=`, `"`
-/// or `\`), then double-quoted with its `"` and `\` backslash-escaped.
+/// unless it would not parse back (empty, holding whitespace, `=`, `"` or
+/// `\`, or brackets that would read as a list: starting with `[`, or a
+/// bracket left unmatched), then double-quoted with its `"` and `\`
+/// backslash-escaped. Balanced brackets inside a value (`a.b[0].c`) stay
+/// bare.
 pub fn quote(value: &str) -> std::borrow::Cow<'_, str> {
     let ambiguous = value.is_empty()
         || value
             .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '=' | '"' | '\\'));
+            .any(|c| c.is_whitespace() || matches!(c, '=' | '"' | '\\'))
+        || reads_as_a_list(value);
     if !ambiguous {
         return std::borrow::Cow::Borrowed(value);
     }
@@ -458,6 +474,26 @@ pub fn quote(value: &str) -> std::borrow::Cow<'_, str> {
     }
     quoted.push('"');
     std::borrow::Cow::Owned(quoted)
+}
+
+/// Whether `value`'s brackets would be read as a list's: it starts with
+/// `[`, or a `]` closes nothing, or a `[` is never closed.
+fn reads_as_a_list(value: &str) -> bool {
+    if value.starts_with('[') {
+        return true;
+    }
+    let mut depth = 0usize;
+    for c in value.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => match depth.checked_sub(1) {
+                Some(d) => depth = d,
+                None => return true,
+            },
+            _ => {}
+        }
+    }
+    depth != 0
 }
 
 impl std::error::Error for Report {}
