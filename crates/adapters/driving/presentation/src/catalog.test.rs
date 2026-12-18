@@ -53,17 +53,18 @@ fn test_a_list_is_each_errors_message_in_order() {
     );
 }
 
-/// A list no catalog has a message for is its length under its name, then
-/// each error as a nested cause under `<name>.<index>`.
+/// A list no catalog has a message for is written as coded-diagnostic's
+/// `display` writes it: in brackets under its name, each error as its code
+/// and args, in order.
 #[test]
-fn test_a_list_no_catalog_has_is_its_length_then_each_error_by_index() {
+fn test_a_list_no_catalog_has_is_each_error_in_brackets_in_order() {
     let unknown = Report::new("demo-unknown").arg(
         "errors",
         coded_diagnostic::Arg::list(&[busy(), Report::new("demo-x").arg("n", 3u64)]),
     );
     assert_eq!(
         catalog().message(&unknown),
-        "demo-unknown errors=[2] errors.0=demo-busy errors.0.path=/db errors.1=demo-x errors.1.n=3"
+        "demo-unknown errors=[demo-busy path=/db, demo-x n=3]"
     );
 }
 

@@ -324,23 +324,68 @@ fn test_a_list_in_another_order_is_another_report() {
     assert_ne!(ab, ba);
 }
 
-/// A list displays as its length under its name, then each error as a
-/// nested cause under `<name>.<index>`: every error is in the log line, in
-/// order, and an empty list still shows its arg.
+/// A list displays in brackets under its name, in the order the errors
+/// happened, each error as its own code and args (a cause of its own
+/// flattened under the element, as at the top), `, ` between: every error
+/// is in the log line, the one that started it first, and an empty list
+/// still shows its arg. There is no index: the order is the brackets'.
 #[test]
-fn test_a_list_displays_its_length_then_each_error_under_its_index() {
+fn test_a_list_displays_in_brackets_each_error_as_its_code_and_args_in_order() {
     let r = Report::new("test-outer").arg(
         "errors",
         Arg::list(&[
             Report::new("test-first").arg("at", 3u64),
-            Report::new("test-then").arg("cause", Arg::nested(&Inner)),
+            Report::new("test-then"),
+            Report::new("test-last").arg("cause", Arg::nested(&Inner)),
         ]),
     );
     assert_eq!(
         r.to_string(),
-        "test-outer errors=[2] errors.0=test-first errors.0.at=3 \
-         errors.1=test-then errors.1.cause=test-inner errors.1.cause.n=3"
+        "test-outer errors=[test-first at=3, test-then, test-last cause=test-inner cause.n=3]"
     );
     let empty = Report::new("test-outer").arg("errors", Arg::List(Vec::new()));
-    assert_eq!(empty.to_string(), "test-outer errors=[0]");
+    assert_eq!(empty.to_string(), "test-outer errors=[]");
+}
+
+/// A list inside a listed error is written the same way, in its own
+/// brackets inside the outer ones: the nesting is the brackets', so the
+/// line still parses back to the tree of errors.
+#[test]
+fn test_a_list_inside_a_listed_error_is_bracketed_within_it() {
+    let inner = Report::new("test-cleanup").arg(
+        "errors",
+        Arg::list(&[Report::new("test-a").arg("n", 1u64), Report::new("test-b")]),
+    );
+    let r = Report::new("test-outer").arg(
+        "errors",
+        Arg::list(&[inner, Report::new("test-then").arg("at", 2u64)]),
+    );
+    assert_eq!(
+        r.to_string(),
+        "test-outer errors=[test-cleanup errors=[test-a n=1, test-b], test-then at=2]"
+    );
+}
+
+/// A listed error's text values are quoted by the same rule as anywhere
+/// else, and a value whose brackets would read as a list (one starting
+/// with `[`, or with a bracket left unmatched) is quoted too, so the list
+/// parses back; balanced brackets inside a value (a path `a.b[0].c`) stay
+/// bare.
+#[test]
+fn test_a_listed_errors_values_are_quoted_where_they_would_not_parse_back() {
+    let r = Report::new("test-outer").arg(
+        "errors",
+        Arg::list(&[
+            Report::new("test-io").arg("ext_err_txt", "database is locked"),
+            Report::new("test-at")
+                .arg("path", "a.b[0].c")
+                .arg("open", "x]")
+                .arg("list", "[y]"),
+        ]),
+    );
+    assert_eq!(
+        r.to_string(),
+        "test-outer errors=[test-io ext_err_txt=\"database is locked\", \
+         test-at path=a.b[0].c open=\"x]\" list=\"[y]\"]"
+    );
 }
